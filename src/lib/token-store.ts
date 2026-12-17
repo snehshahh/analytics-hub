@@ -1,5 +1,5 @@
 import "server-only";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { open, seal } from "@/lib/mcp/auth";
 
@@ -13,9 +13,23 @@ import { open, seal } from "@/lib/mcp/auth";
 const FILE = "google-tokens.sealed";
 type Stored = { k: Record<string, string>; e?: Record<string, string> };
 
+/** Where the volume is usually mounted. Used when it exists and is writable, even if no variable says so. */
+const DEFAULT_MOUNT = "/data";
+
+function writableDir(d: string): boolean {
+  try {
+    if (!statSync(d).isDirectory()) return false;
+    accessSync(d, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function dataDir(): string | null {
   const d = process.env.DATA_DIR?.trim() || process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim();
   if (d) return d;
+  if (writableDir(DEFAULT_MOUNT)) return DEFAULT_MOUNT;
   return process.env.NODE_ENV === "production" ? null : ".data";
 }
 

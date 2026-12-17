@@ -4,7 +4,7 @@ import { Notice, Section, Skeleton, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth";
 import { envStatus, gscAccounts, MAX_GOOGLE_ACCOUNTS } from "@/lib/env";
 import { googleClient, ownerEmails } from "@/lib/google-connect";
-import { canSaveTokens, savedEmails } from "@/lib/token-store";
+import { canSaveTokens, dataDir, savedEmails } from "@/lib/token-store";
 import { listAllSites } from "@/lib/gsc/client";
 import { disconnectGoogleAction, refreshProjectsAction } from "@/app/actions";
 import { fmtWhen } from "@/lib/format";
@@ -125,6 +125,9 @@ function GoogleConnect() {
           Without a persistent disk, Connect can&apos;t save the sign-in, so it shows a token to add as a variable (and Railway redeploys).
           In Railway: right-click the service, <b>Attach volume</b>, mount path <code>/data</code>. Then Connect saves it here, instantly.
         </Notice>
+      )}
+      {ready && persistent && (
+        <p className="muted">Sign-ins are saved encrypted on the server disk ({dataDir()}): Connect and Continue with Google work instantly, no redeploys.</p>
       )}
       {ready && (
         <p className="muted">
