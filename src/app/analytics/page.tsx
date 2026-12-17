@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { refreshProjectsAction } from "@/app/actions";
 import Link from "next/link";
 import { Suspense } from "react";
 import { CopyDraft } from "@/components/copy-draft";
@@ -112,6 +113,9 @@ async function GscSection({ project, days, compare }: { project: Project; days: 
       <Section title={title}>
         <Notice title="No Search Console property for this project">
           None of the connected Google accounts can read a Search Console property for {project.domain ?? "this site"}. <Link className="underline" href="/analytics/admin">Setup</Link> lists the properties they can read.
+          <form action={refreshProjectsAction} className="mt-3">
+            <button className="btn" type="submit">Just connected a Gmail? Refresh</button>
+          </form>
         </Notice>
       </Section>
     );

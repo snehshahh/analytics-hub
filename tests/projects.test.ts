@@ -5,7 +5,9 @@ vi.mock("server-only", () => ({}));
 const gsc = { listAllSites: vi.fn() };
 const ph = { listPosthogProjects: vi.fn(), posthogHosts: vi.fn() };
 
-vi.mock("@/lib/env", () => ({ gscConnected: () => true, posthogAccounts: () => [{ n: 1, host: "https://us.posthog.com", key: "k" }] }));
+const acct = { google: [{ n: 1, mode: "oauth", refreshToken: "token-one" }] as { n: number; mode: string; refreshToken: string }[] };
+vi.mock("@/lib/env", () => ({ gscConnected: () => true, gscAccounts: () => acct.google, posthogAccounts: () => [{ n: 1, host: "https://us.posthog.com", key: "k" }] }));
+vi.mock("@/lib/token-store", () => ({ tokensVersion: () => "v1" }));
 vi.mock("@/lib/gsc/client", () => ({ listAllSites: (...a: unknown[]) => gsc.listAllSites(...a) }));
 vi.mock("@/lib/posthog/client", () => ({
   PosthogError: class PosthogError extends Error {},
@@ -50,6 +52,17 @@ describe("project discovery", () => {
     refreshProjects();
     await discover();
     expect(gsc.listAllSites).toHaveBeenCalledTimes(2);
+  });
+
+  it("rebuilds the list as soon as a Gmail is connected, without a manual refresh", async () => {
+    await discover();
+    expect(gsc.listAllSites).toHaveBeenCalledTimes(1);
+    acct.google = [...acct.google, { n: 2, mode: "oauth", refreshToken: "token-two" }];
+    await discover();
+    expect(gsc.listAllSites).toHaveBeenCalledTimes(2);
+    await discover();
+    expect(gsc.listAllSites).toHaveBeenCalledTimes(2);
+    acct.google = acct.google.slice(0, 1);
   });
 
   it("keeps going when one source fails, and says why", async () => {

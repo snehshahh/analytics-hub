@@ -37,10 +37,32 @@ export function dataDir(): string | null {
 export const canSaveTokens = () => dataDir() !== null;
 
 type State = { tokens: Record<number, string>; emails: Record<number, string> };
-let cache: { at: number; state: State } | null = null;
+
+/**
+ * Cache keyed by the file's modification time, kept on globalThis: Next.js can load this module more than once
+ * (pages, route handlers, server actions), and every copy must see a sign-in the moment it's saved.
+ */
+const g = globalThis as { __ahTokenCache?: { version: string; state: State } | null };
+const getCache = () => g.__ahTokenCache ?? null;
+const setCache = (c: { version: string; state: State } | null) => {
+  g.__ahTokenCache = c;
+};
+
+/** Changes whenever the saved sign-ins change (on any copy of this module, or another process on the same disk). */
+export function tokensVersion(): string {
+  const dir = dataDir();
+  if (!dir) return "none";
+  try {
+    return `${dir}|${statSync(join(dir, FILE)).mtimeMs}`;
+  } catch {
+    return `${dir}|empty`;
+  }
+}
 
 function load(): State {
-  if (cache && Date.now() - cache.at < 30_000) return cache.state;
+  const version = tokensVersion();
+  const cache = getCache();
+  if (cache && cache.version === version) return cache.state;
   const dir = dataDir();
   const state: State = { tokens: {}, emails: {} };
   if (dir) {
@@ -55,7 +77,7 @@ function load(): State {
       // Unreadable file: behave as if nothing is saved (reconnect fixes it).
     }
   }
-  cache = { at: Date.now(), state };
+  setCache({ version, state });
   return state;
 }
 
@@ -71,12 +93,12 @@ function write(state: State) {
   const tmp = join(dir, `${FILE}.tmp`);
   writeFileSync(tmp, seal("google_tokens", { k: str(state.tokens), e: str(state.emails) }), { mode: 0o600 });
   renameSync(tmp, join(dir, FILE));
-  cache = { at: Date.now(), state: { tokens: { ...state.tokens }, emails: { ...state.emails } } };
+  setCache({ version: tokensVersion(), state: { tokens: { ...state.tokens }, emails: { ...state.emails } } });
 }
 
 /** Saves slot n. The same Gmail in another slot is dropped, so one Gmail never fills two slots. */
 export function saveToken(n: number, refreshToken: string, email?: string | null) {
-  cache = null;
+  setCache(null);
   const { tokens, emails } = load();
   const next: State = { tokens: { ...tokens }, emails: { ...emails } };
   if (email) {
@@ -94,7 +116,7 @@ export function saveToken(n: number, refreshToken: string, email?: string | null
 
 /** Removes a saved token; returns it so the caller can revoke it at Google. */
 export function removeToken(n: number): string | null {
-  cache = null;
+  setCache(null);
   const { tokens, emails } = load();
   const t = tokens[n] ?? null;
   if (t) {
