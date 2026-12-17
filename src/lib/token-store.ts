@@ -11,7 +11,7 @@ import { open, seal } from "@/lib/mcp/auth";
  */
 
 const FILE = "google-tokens.sealed";
-type Stored = { k: Record<string, string> };
+type Stored = { k: Record<string, string>; e?: Record<string, string> };
 
 export function dataDir(): string | null {
   const d = process.env.DATA_DIR?.trim() || process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim();
@@ -22,51 +22,72 @@ export function dataDir(): string | null {
 /** True when saved tokens survive a redeploy (a volume or DATA_DIR is set, or running locally). */
 export const canSaveTokens = () => dataDir() !== null;
 
-let cache: { at: number; tokens: Record<number, string> } | null = null;
+type State = { tokens: Record<number, string>; emails: Record<number, string> };
+let cache: { at: number; state: State } | null = null;
 
-export function savedTokens(): Record<number, string> {
-  if (cache && Date.now() - cache.at < 30_000) return cache.tokens;
+function load(): State {
+  if (cache && Date.now() - cache.at < 30_000) return cache.state;
   const dir = dataDir();
-  const tokens: Record<number, string> = {};
+  const state: State = { tokens: {}, emails: {} };
   if (dir) {
     try {
       const file = join(dir, FILE);
       if (existsSync(file)) {
         const body = open<Stored>("google_tokens", readFileSync(file, "utf8").trim());
-        for (const [n, t] of Object.entries(body?.k ?? {})) if (typeof t === "string" && t) tokens[Number(n)] = t;
+        for (const [n, t] of Object.entries(body?.k ?? {})) if (typeof t === "string" && t) state.tokens[Number(n)] = t;
+        for (const [n, e] of Object.entries(body?.e ?? {})) if (typeof e === "string" && state.tokens[Number(n)]) state.emails[Number(n)] = e;
       }
     } catch {
       // Unreadable file: behave as if nothing is saved (reconnect fixes it).
     }
   }
-  cache = { at: Date.now(), tokens };
-  return tokens;
+  cache = { at: Date.now(), state };
+  return state;
 }
 
-function write(tokens: Record<number, string>) {
+export const savedTokens = (): Record<number, string> => load().tokens;
+/** Which Gmail each saved slot belongs to (when known). */
+export const savedEmails = (): Record<number, string> => load().emails;
+
+function write(state: State) {
   const dir = dataDir();
   if (!dir) throw new Error("No persistent disk: attach a Railway volume (or set DATA_DIR).");
   mkdirSync(dir, { recursive: true });
-  const k = Object.fromEntries(Object.entries(tokens).map(([n, t]) => [String(n), t]));
+  const str = (r: Record<number, string>) => Object.fromEntries(Object.entries(r).map(([n, v]) => [String(n), v]));
   const tmp = join(dir, `${FILE}.tmp`);
-  writeFileSync(tmp, seal("google_tokens", { k }), { mode: 0o600 });
+  writeFileSync(tmp, seal("google_tokens", { k: str(state.tokens), e: str(state.emails) }), { mode: 0o600 });
   renameSync(tmp, join(dir, FILE));
-  cache = { at: Date.now(), tokens: { ...tokens } };
+  cache = { at: Date.now(), state: { tokens: { ...state.tokens }, emails: { ...state.emails } } };
 }
 
-export function saveToken(n: number, refreshToken: string) {
+/** Saves slot n. The same Gmail in another slot is dropped, so one Gmail never fills two slots. */
+export function saveToken(n: number, refreshToken: string, email?: string | null) {
   cache = null;
-  write({ ...savedTokens(), [n]: refreshToken });
+  const { tokens, emails } = load();
+  const next: State = { tokens: { ...tokens }, emails: { ...emails } };
+  if (email) {
+    for (const [m, e] of Object.entries(next.emails)) {
+      if (e === email && Number(m) !== n) {
+        delete next.tokens[Number(m)];
+        delete next.emails[Number(m)];
+      }
+    }
+    next.emails[n] = email;
+  } else delete next.emails[n];
+  next.tokens[n] = refreshToken;
+  write(next);
 }
 
 /** Removes a saved token; returns it so the caller can revoke it at Google. */
 export function removeToken(n: number): string | null {
   cache = null;
-  const all = { ...savedTokens() };
-  const t = all[n] ?? null;
+  const { tokens, emails } = load();
+  const t = tokens[n] ?? null;
   if (t) {
-    delete all[n];
-    write(all);
+    const next: State = { tokens: { ...tokens }, emails: { ...emails } };
+    delete next.tokens[n];
+    delete next.emails[n];
+    write(next);
   }
   return t;
 }

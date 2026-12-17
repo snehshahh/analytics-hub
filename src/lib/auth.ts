@@ -59,6 +59,11 @@ export function requestSignedIn(req: Request): boolean {
   return valid(m ? decodeURIComponent(m.slice(COOKIE.length + 1)) : undefined);
 }
 
+/** Set-Cookie value for a fresh session, for route handlers that build their own Response. */
+export function sessionCookieHeader(secure: boolean): string {
+  return `${COOKIE}=${encodeURIComponent(encode())}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${secure ? "; Secure" : ""}`;
+}
+
 export async function startSession() {
   (await cookies()).set(COOKIE, encode(), {
     httpOnly: true,

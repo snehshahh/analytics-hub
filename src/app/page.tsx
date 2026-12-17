@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { isSignedIn } from "@/lib/auth";
+import { GoogleButton } from "@/components/google-button";
+import { googleLoginEnabled } from "@/lib/google-connect";
 
 export const metadata: Metadata = { title: { absolute: "Analytics Hub · Search Console + PostHog, in one place" } };
 
@@ -45,6 +47,7 @@ async function baseUrl(): Promise<string> {
 export default async function Home() {
   const [signedIn, base] = await Promise.all([isSignedIn(), baseUrl()]);
   const mcpUrl = `${base}/api/mcp`;
+  const google = !signedIn && googleLoginEnabled();
   const cta = signedIn ? { href: "/analytics", label: "Open dashboard" } : { href: "/login?next=/analytics", label: "Sign in" };
 
   return (
@@ -74,7 +77,7 @@ export default async function Home() {
             and lets Claude answer questions about it over MCP. A free, private alternative to paid SEO dashboards.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href={cta.href} className="btn btn-primary px-5 py-2.5 text-base">{cta.label}</Link>
+            {google ? <GoogleButton className="px-5 py-2.5 text-base" /> : <Link href={cta.href} className="btn btn-primary px-5 py-2.5 text-base">{cta.label}</Link>}
             <a href="#mcp" className="btn px-5 py-2.5 text-base">Connect to Claude</a>
           </div>
 
@@ -132,7 +135,7 @@ export default async function Home() {
               <h2 className="card-title text-base">Your numbers are a click away</h2>
               <p className="muted mt-1">Sign in to see every project, or open Setup to connect another Gmail or PostHog login.</p>
             </div>
-            <Link href={cta.href} className="btn btn-primary sm:ml-auto">{cta.label}</Link>
+            {google ? <GoogleButton className="sm:ml-auto" /> : <Link href={cta.href} className="btn btn-primary sm:ml-auto">{cta.label}</Link>}
           </div>
         </section>
       </main>

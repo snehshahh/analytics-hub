@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { Notice, Section, Skeleton, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth";
 import { envStatus, gscAccounts, MAX_GOOGLE_ACCOUNTS } from "@/lib/env";
-import { googleClient } from "@/lib/google-connect";
-import { canSaveTokens } from "@/lib/token-store";
+import { googleClient, ownerEmails } from "@/lib/google-connect";
+import { canSaveTokens, savedEmails } from "@/lib/token-store";
 import { listAllSites } from "@/lib/gsc/client";
 import { disconnectGoogleAction, refreshProjectsAction } from "@/app/actions";
 import { fmtWhen } from "@/lib/format";
@@ -116,6 +116,8 @@ function GoogleConnect() {
   const accounts = new Map(gscAccounts().flatMap((a) => (a.mode === "oauth" ? [[a.n, a.source] as const] : [])));
   const ready = googleClient() !== null;
   const persistent = canSaveTokens();
+  const emails = savedEmails();
+  const owners = ownerEmails();
   return (
     <Section title="Google accounts (Search Console)" description="Connect up to 5 Gmails. Each one's Search Console sites show up automatically. Read-only.">
       {ready && !persistent && (
@@ -123,6 +125,13 @@ function GoogleConnect() {
           Without a persistent disk, Connect can&apos;t save the sign-in, so it shows a token to add as a variable (and Railway redeploys).
           In Railway: right-click the service, <b>Attach volume</b>, mount path <code>/data</code>. Then Connect saves it here, instantly.
         </Notice>
+      )}
+      {ready && (
+        <p className="muted">
+          {owners.length
+            ? <>Continue with Google signs in: {owners.join(", ")} (OWNER_EMAILS).</>
+            : <>Add <code>OWNER_EMAILS</code> (your Gmail, comma-separated for more) to turn on Continue with Google.</>}
+        </p>
       )}
       <div className="card space-y-3">
         {!ready ? (
@@ -135,6 +144,7 @@ function GoogleConnect() {
                 <li key={n} className="flex flex-wrap items-center gap-3 py-2">
                   <span className="w-20 font-medium">Google {n}</span>
                   {source ? <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">connected</span> : <span className="text-slate-400">not connected</span>}
+                  {emails[n] && <span className="text-xs text-slate-600 dark:text-slate-300">{emails[n]}</span>}
                   {source === "variable" && <span className="muted text-xs">from a Railway variable</span>}
                   <span className="ml-auto flex gap-2">
                     <a className={`btn ${source ? "" : "btn-primary"}`} href={`/api/google/connect?n=${n}`}>{source ? "Reconnect" : "Connect"}</a>
