@@ -16,7 +16,11 @@ export default async function AdminPage() {
   const checks: { ok: boolean; label: string; fix: string }[] = [
     { ok: env.auth, label: "Dashboard password (ADMIN_PASSWORD)", fix: "Any long password." },
     { ok: env.gsc, label: "Search Console service account", fix: env.gscBadJson ? "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 isn't valid base64 JSON with client_email and private_key." : "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64, or _EMAIL and _PRIVATE_KEY." },
-    { ok: env.posthog, label: "PostHog (POSTHOG_HOST, POSTHOG_PERSONAL_API_KEY)", fix: env.posthogBadHost ? "POSTHOG_HOST must be https://us.posthog.com or https://eu.posthog.com." : "Host plus a personal API key with query:read, project:read and organization:read." },
+    {
+      ok: env.posthog && !env.posthogProblems.length,
+      label: env.posthogKeys > 1 ? `PostHog (${env.posthogKeys} keys)` : "PostHog (POSTHOG_PERSONAL_API_KEY)",
+      fix: env.posthogProblems.join(" ") || "A personal API key with query:read, project:read and organization:read. More PostHog logins: POSTHOG_PERSONAL_API_KEY_2, _3, ...",
+    },
   ];
 
   return (
@@ -89,7 +93,7 @@ async function ProjectsSection() {
         <Table rows={projects} empty="Nothing found yet. Connect Search Console or PostHog above." columns={[
           { label: "Project", cell: (p) => <><b className="font-medium">{p.name}</b> <span className="badge ml-1 font-mono">{p.slug}</span>{p.source === "projects.json" && <span className="badge ml-1">projects.json</span>}</> },
           { label: "Search Console", cell: (p) => p.gsc_property ? <span className="font-mono text-xs">{p.gsc_property}</span> : <span className="text-slate-400">none</span> },
-          { label: "PostHog", cell: (p) => p.posthog_project_id ? <>{p.posthog_project_name} <span className="muted text-xs">#{p.posthog_project_id}</span>{p.posthog_host_filter && <span className="badge ml-1">only {p.posthog_host_filter}</span>}</> : <span className="text-slate-400">none</span> },
+          { label: "PostHog", cell: (p) => p.posthog_project_id ? <>{p.posthog_project_name} <span className="muted text-xs">#{p.posthog_project_id}{p.posthog_account && p.posthog_account > 1 ? ` · key ${p.posthog_account}` : ""}</span>{p.posthog_host_filter && <span className="badge ml-1">only {p.posthog_host_filter}</span>}</> : <span className="text-slate-400">none</span> },
           { label: "Conversion event", cell: (p) => p.posthog_conversion_event ? <span className="font-mono text-xs">{p.posthog_conversion_event}</span> : "–" },
         ]} />
         <form action={refreshProjectsAction}>

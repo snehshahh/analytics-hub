@@ -94,6 +94,7 @@ export const TOOLS: Tool[] = [
           gsc_property: p.gsc_property,
           posthog_project_id: p.posthog_project_id,
           posthog_project_name: p.posthog_project_name,
+          posthog_key: p.posthog_account,
           posthog_site_filter: p.posthog_host_filter,
           posthog_conversion_event: p.posthog_conversion_event,
         })),

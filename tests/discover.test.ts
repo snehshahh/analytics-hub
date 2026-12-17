@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildProjects, domainOfHost, domainOfProperty, parseOverrides, siteLabel, type PhProject } from "@/lib/discover";
 
-const ph = (id: string, name: string, hosts: [string, number][]): PhProject => ({ id, name, organization: "org", hosts: hosts.map(([host, views]) => ({ host, views })) });
+const ph = (id: string, name: string, hosts: [string, number][], account = 1): PhProject => ({ id, name, organization: "org", account, hosts: hosts.map(([host, views]) => ({ host, views })) });
 
 describe("domains", () => {
   it("reads domains from properties and hosts", () => {
@@ -80,6 +80,20 @@ describe("buildProjects", () => {
     expect(ipo).toMatchObject({ name: "IPO Milega", posthog_project_id: "99", posthog_conversion_event: "user_signed_up", source: "discovered" });
     expect(projects.find((p) => p.domain === "old.com")).toBeUndefined();
     expect(projects.find((p) => p.domain === "newsite.com")).toMatchObject({ gsc_property: "https://newsite.com/", source: "projects.json" });
+  });
+
+  it("remembers which PostHog key reads each project, and pins by key", () => {
+    const { overrides } = parseOverrides({ overrides: [{ domain: "pinned.com", posthog_project_id: "50", posthog_key: 3 }] });
+    const { projects } = buildProjects({
+      sites: [{ siteUrl: "sc-domain:offloadapp.space" }, { siteUrl: "sc-domain:ipomilega.in" }],
+      posthog: [ph("636041", "IPO Milega", [["ipomilega.in", 500]], 1), ph("777", "Offload", [["offloadapp.space", 90]], 2)],
+      overrides,
+    });
+    expect(projects.map((p) => [p.slug, p.posthog_project_id, p.posthog_account])).toEqual([
+      ["ipomilega", "636041", 1],
+      ["offloadapp", "777", 2],
+      ["pinned", "50", 3],
+    ]);
   });
 
   it("gives clashing labels full-domain slugs", () => {

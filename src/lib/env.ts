@@ -28,13 +28,43 @@ export function serviceAccount(): ServiceAccount | null {
   return null;
 }
 
-export function posthogConfig(): { host: string; key: string } | null {
-  const host = process.env.POSTHOG_HOST?.trim().replace(/\/+$/, "");
-  const key = process.env.POSTHOG_PERSONAL_API_KEY?.trim();
-  if (!host || !key) return null;
-  // Only PostHog Cloud (or a self-hosted https host): the personal key is never sent over plain http.
-  if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(host)) return null;
-  return { host, key };
+export type PosthogAccount = { n: number; host: string; key: string };
+
+export const MAX_POSTHOG_KEYS = 10;
+const DEFAULT_HOST = "https://us.posthog.com";
+// Only PostHog Cloud (or a self-hosted https host): a personal key is never sent over plain http.
+const HOST = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i;
+
+const suffix = (n: number) => (n === 1 ? "" : `_${n}`);
+const hostFor = (n: number) => (process.env[`POSTHOG_HOST${suffix(n)}`] || process.env.POSTHOG_HOST || DEFAULT_HOST).trim().replace(/\/+$/, "");
+
+/**
+ * Every PostHog personal API key you've set, one per PostHog login:
+ *   POSTHOG_PERSONAL_API_KEY   (+ optional POSTHOG_HOST)
+ *   POSTHOG_PERSONAL_API_KEY_2 (+ optional POSTHOG_HOST_2; defaults to POSTHOG_HOST, then US Cloud)
+ *   ... up to _10. Gaps are fine. Keys with a non-https host are skipped (see posthogProblems).
+ */
+export function posthogAccounts(): PosthogAccount[] {
+  const out: PosthogAccount[] = [];
+  for (let n = 1; n <= MAX_POSTHOG_KEYS; n++) {
+    const key = process.env[`POSTHOG_PERSONAL_API_KEY${suffix(n)}`]?.trim();
+    const host = hostFor(n);
+    if (key && HOST.test(host)) out.push({ n, host, key });
+  }
+  return out;
+}
+
+export const posthogAccount = (n: number) => posthogAccounts().find((a) => a.n === n) ?? null;
+
+/** Names of PostHog settings that are set but unusable. Never values. */
+export function posthogProblems(): string[] {
+  const out: string[] = [];
+  for (let n = 1; n <= MAX_POSTHOG_KEYS; n++) {
+    if (process.env[`POSTHOG_PERSONAL_API_KEY${suffix(n)}`]?.trim() && !HOST.test(hostFor(n))) {
+      out.push(`POSTHOG_HOST${suffix(n)} must be an https URL like https://us.posthog.com or https://eu.posthog.com.`);
+    }
+  }
+  return out;
 }
 
 export type EnvStatus = {
@@ -42,7 +72,8 @@ export type EnvStatus = {
   gsc: boolean;
   gscBadJson: boolean;
   posthog: boolean;
-  posthogBadHost: boolean;
+  posthogKeys: number;
+  posthogProblems: string[];
   serviceAccountEmail: string | null;
 };
 
@@ -53,8 +84,9 @@ export function envStatus(): EnvStatus {
     auth: Boolean(e.ADMIN_PASSWORD),
     gsc: Boolean(sa),
     gscBadJson: Boolean(e.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64) && !sa,
-    posthog: Boolean(posthogConfig()),
-    posthogBadHost: Boolean(e.POSTHOG_HOST && e.POSTHOG_PERSONAL_API_KEY) && !posthogConfig(),
+    posthog: posthogAccounts().length > 0,
+    posthogKeys: posthogAccounts().length,
+    posthogProblems: posthogProblems(),
     // The service account's email isn't a secret: you need it to grant access in Search Console.
     serviceAccountEmail: sa?.email ?? null,
   };

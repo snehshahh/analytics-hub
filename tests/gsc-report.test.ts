@@ -37,7 +37,7 @@ vi.mock("@/lib/gsc/client", () => ({
 const { gscCompare, gscOpportunities, gscSummary, gscTop } = await import("@/lib/analytics/gsc-report");
 const project: Project = {
   slug: "ipo-milega", name: "IPO Milega", domain: "x.com", gsc_property: "sc-domain:x.com",
-  posthog_project_id: null, posthog_project_name: null, posthog_host_filter: null, posthog_conversion_event: null, source: "discovered",
+  posthog_project_id: null, posthog_project_name: null, posthog_account: null, posthog_host_filter: null, posthog_conversion_event: null, source: "discovered",
 };
 
 beforeAll(() => {

@@ -1,7 +1,7 @@
 import { parseRange } from "@/lib/analytics/dates";
 import { gscOpportunities, gscSummary, gscTop } from "@/lib/analytics/gsc-report";
 import { requestSignedIn } from "@/lib/auth";
-import { posthogConfig } from "@/lib/env";
+import { posthogAccounts } from "@/lib/env";
 import { GscError } from "@/lib/gsc/client";
 import { posthogSummary, posthogTopEvents, PosthogError } from "@/lib/posthog/client";
 import { getProjectBySlug } from "@/lib/projects";
@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     }
   }
   let posthog: unknown = null;
-  if (project.posthog_project_id && posthogConfig()) {
+  if (project.posthog_project_id && posthogAccounts().length) {
     try {
       const [summary, events] = await Promise.all([posthogSummary(project, days), posthogTopEvents(project, days, 20)]);
       posthog = { summary, top_events: events.events };

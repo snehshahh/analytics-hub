@@ -1,7 +1,7 @@
 import "server-only";
 import overridesFile from "../../projects.json";
 import { buildProjects, parseOverrides, SLUG, type PhProject, type Project, type Site } from "./discover";
-import { posthogConfig, serviceAccount } from "./env";
+import { posthogAccounts, serviceAccount } from "./env";
 import { GscError, listSites } from "./gsc/client";
 import { listPosthogProjects, posthogHosts, PosthogError } from "./posthog/client";
 
@@ -31,19 +31,21 @@ async function discoverNow(): Promise<Discovery> {
       })
     : Promise.resolve([]);
 
-  const posthog: Promise<PhProject[]> = posthogConfig()
+  const posthog: Promise<PhProject[]> = posthogAccounts().length
     ? listPosthogProjects().then(
-        (projects) =>
-          Promise.all(
+        ({ projects, problems: listProblems }) => {
+          problems.push(...listProblems);
+          return Promise.all(
             projects.map((p) =>
-              posthogHosts(p.id)
+              posthogHosts(p.account, p.id)
                 .then((hosts) => ({ ...p, hosts }))
                 .catch((e) => {
                   problems.push(`PostHog project "${p.name}": ${e instanceof PosthogError ? e.message : "couldn't read its sites."}`);
                   return { ...p, hosts: [] };
                 }),
             ),
-          ),
+          );
+        },
         (e) => {
           problems.push(`PostHog: ${e instanceof PosthogError ? e.message : "couldn't list projects."}`);
           return [];

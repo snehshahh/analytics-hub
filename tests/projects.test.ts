@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const gsc = { listSites: vi.fn() };
 const ph = { listPosthogProjects: vi.fn(), posthogHosts: vi.fn() };
 
-vi.mock("@/lib/env", () => ({ serviceAccount: () => ({ client_email: "x", private_key: "y" }), posthogConfig: () => ({ host: "https://us.posthog.com", key: "k" }) }));
+vi.mock("@/lib/env", () => ({ serviceAccount: () => ({ client_email: "x", private_key: "y" }), posthogAccounts: () => [{ n: 1, host: "https://us.posthog.com", key: "k" }] }));
 vi.mock("@/lib/gsc/client", () => ({ GscError: class GscError extends Error {}, listSites: (...a: unknown[]) => gsc.listSites(...a) }));
 vi.mock("@/lib/posthog/client", () => ({
   PosthogError: class PosthogError extends Error {},
@@ -20,21 +20,25 @@ beforeEach(() => {
   refreshProjects();
   vi.clearAllMocks();
   gsc.listSites.mockResolvedValue([{ siteUrl: "sc-domain:ipomilega.com", permissionLevel: "siteRestrictedUser" }]);
-  ph.listPosthogProjects.mockResolvedValue([
-    { id: "11", name: "IPO Milega", organization: "A" },
-    { id: "22", name: "Offload", organization: "B" },
-  ]);
-  ph.posthogHosts.mockImplementation(async (id: string) => (id === "11" ? [{ host: "ipomilega.com", views: 500 }] : [{ host: "offload.app", views: 90 }]));
+  ph.listPosthogProjects.mockResolvedValue({
+    projects: [
+      { id: "11", name: "IPO Milega", organization: "A", account: 1 },
+      { id: "22", name: "Offload", organization: "B", account: 2 },
+    ],
+    problems: [],
+  });
+  ph.posthogHosts.mockImplementation(async (_n: number, id: string) => (id === "11" ? [{ host: "ipomilega.com", views: 500 }] : [{ host: "offload.app", views: 90 }]));
 });
 
 describe("project discovery", () => {
   it("finds Search Console sites and PostHog projects and pairs them", async () => {
     const d = await discover();
     expect(d.problems).toEqual([]);
-    expect(d.projects.map((p) => [p.slug, p.gsc_property, p.posthog_project_id])).toEqual([
-      ["ipomilega", "sc-domain:ipomilega.com", "11"],
-      ["offload", null, "22"],
+    expect(d.projects.map((p) => [p.slug, p.gsc_property, p.posthog_project_id, p.posthog_account])).toEqual([
+      ["ipomilega", "sc-domain:ipomilega.com", "11", 1],
+      ["offload", null, "22", 2],
     ]);
+    expect(ph.posthogHosts).toHaveBeenCalledWith(2, "22");
     expect((await getProjectBySlug("offload"))?.name).toBe("Offload");
     expect(await getProjectBySlug("../etc")).toBeNull();
   });
@@ -49,14 +53,14 @@ describe("project discovery", () => {
   });
 
   it("keeps going when one source fails, and says why", async () => {
-    ph.listPosthogProjects.mockRejectedValue(new PosthogError("The PostHog key can't list your projects.", 403));
+    ph.listPosthogProjects.mockResolvedValue({ projects: [{ id: "11", name: "IPO Milega", organization: "A", account: 1 }], problems: ["PostHog (POSTHOG_PERSONAL_API_KEY_2): The PostHog key can't list your projects."] });
     const d = await discover();
     expect(d.projects.map((p) => p.slug)).toEqual(["ipomilega"]);
     expect(d.problems.join(" ")).toMatch(/can't list your projects/);
   });
 
   it("still lists a PostHog project whose host lookup failed", async () => {
-    ph.posthogHosts.mockImplementation(async (id: string) => {
+    ph.posthogHosts.mockImplementation(async (_n: number, id: string) => {
       if (id === "22") throw new PosthogError("rate limited", 429);
       return [{ host: "ipomilega.com", views: 500 }];
     });

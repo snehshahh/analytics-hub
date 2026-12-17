@@ -82,8 +82,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: SP
         </Notice>
       )}
       {!env.posthog && (
-        <Notice tone="warn" title={env.posthogBadHost ? "POSTHOG_HOST must be an https URL like https://us.posthog.com" : "PostHog isn't connected"}>
-          <p>Add <code>POSTHOG_HOST</code> and <code>POSTHOG_PERSONAL_API_KEY</code> to see users, sessions and events.</p>
+        <Notice tone="warn" title={env.posthogProblems[0] ?? "PostHog isn't connected"}>
+          <p>Add <code>POSTHOG_PERSONAL_API_KEY</code> (and <code>_2</code>, <code>_3</code>, ... for other PostHog logins) to see users, sessions and events.</p>
         </Notice>
       )}
 

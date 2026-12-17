@@ -60,7 +60,7 @@ The list is cached for an hour. After adding a site, click **Refresh list** on `
 ```
 
 `name`, `slug`, `gsc_property` and `posthog_project_id` (pin a match the app couldn't make, e.g. a project with
-no pageviews yet), `posthog_conversion_event` (shown as a conversions card), and `hide`. Push to deploy changes.
+no pageviews yet; add `"posthog_key": 2` if it belongs to `POSTHOG_PERSONAL_API_KEY_2`), `posthog_conversion_event` (shown as a conversions card), and `hide`. Push to deploy changes.
 
 ### 2. Google Cloud: Search Console API + service account
 1. Go to <https://console.cloud.google.com/>, create (or pick) a project.
@@ -92,8 +92,13 @@ It shows up as a project automatically (click **Refresh list** on `/analytics/ad
 2. Scopes, all read-only: **Query: Read** (`query:read`) to read numbers, plus **Organization: Read** and
    **Project: Read** (`organization:read`, `project:read`) so it can find your projects. Nothing with write.
 3. Give it access to every organization your apps are in (on the free plan, each app is often its own organization).
-4. `POSTHOG_HOST` = `https://us.posthog.com` or `https://eu.posthog.com`; `POSTHOG_PERSONAL_API_KEY` = the key.
-5. Projects are matched to your sites automatically (see "How projects are found" above).
+4. Put it in `POSTHOG_PERSONAL_API_KEY`. `POSTHOG_HOST` is optional: `https://us.posthog.com` by default,
+   `https://eu.posthog.com` for EU Cloud.
+5. **Apps under other PostHog logins?** A personal key only reaches its own login's organizations. Sign in to
+   each other login, make a key the same way, and add it as `POSTHOG_PERSONAL_API_KEY_2`, `_3`, ... (up to `_10`).
+   A key on another region also gets `POSTHOG_HOST_2` etc. The app searches every key and remembers which key
+   reads which project; a project two keys can both see is listed once.
+6. Projects are matched to your sites automatically (see "How projects are found" above).
 
 The app sends only the fixed queries in `src/lib/posthog/queries.ts` (users, sessions, pageviews, daily active users,
 top events, top pages, conversions, and which hosts send pageviews). It never accepts SQL/HogQL from a caller. Results are cached for 10 minutes
@@ -106,8 +111,9 @@ because PostHog rate-limits its query API.
 | `ADMIN_PASSWORD` | yes | dashboard password |
 | `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64` | for GSC | base64 of the key JSON (or the next two) |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `_PRIVATE_KEY` | for GSC | alternative to the base64 JSON |
-| `POSTHOG_HOST` | for PostHog | `https://us.posthog.com` or `https://eu.posthog.com` |
 | `POSTHOG_PERSONAL_API_KEY` | for PostHog | personal key with `query:read`, `project:read`, `organization:read` |
+| `POSTHOG_HOST` | optional | `https://us.posthog.com` (default) or `https://eu.posthog.com` |
+| `POSTHOG_PERSONAL_API_KEY_2` ... `_10` | optional | keys for other PostHog logins (each may set `POSTHOG_HOST_2` ...) |
 | `MCP_TOKEN_SECRET` | recommended | 32+ chars; seals MCP OAuth tokens. Change it to disconnect every AI app |
 | `MCP_API_KEY` | optional | fixed Bearer token for Claude Code / curl (32+ chars) |
 | `SESSION_SECRET` | optional | signs the login cookie instead of `ADMIN_PASSWORD` |

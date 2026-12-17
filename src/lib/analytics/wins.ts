@@ -1,5 +1,5 @@
 import "server-only";
-import { posthogConfig, serviceAccount } from "@/lib/env";
+import { posthogAccounts, serviceAccount } from "@/lib/env";
 import { GscError } from "@/lib/gsc/client";
 import { posthogPeriods, posthogSummary, PosthogError } from "@/lib/posthog/client";
 import type { Project } from "@/lib/discover";
@@ -23,7 +23,7 @@ export async function weeklyWins(project: Project, days = 7) {
   }
 
   let ph: WinsInput["posthog"] = null;
-  if (project.posthog_project_id && posthogConfig()) {
+  if (project.posthog_project_id && posthogAccounts().length) {
     try {
       const s = await posthogSummary(project, days);
       ph = {

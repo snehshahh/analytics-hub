@@ -10,7 +10,8 @@ import { normalizeProperty } from "./gsc/rows";
  */
 
 export type Site = { siteUrl: string; permissionLevel?: string };
-export type PhProject = { id: string; name: string; organization: string; hosts: { host: string; views: number }[] };
+/** account: which PostHog key (1 = POSTHOG_PERSONAL_API_KEY, 2 = _2, ...) can read the project. */
+export type PhProject = { id: string; name: string; organization: string; account: number; hosts: { host: string; views: number }[] };
 
 export type Override = {
   domain: string;
@@ -18,6 +19,8 @@ export type Override = {
   name?: string;
   gsc_property?: string;
   posthog_project_id?: string;
+  /** Which PostHog key a pinned posthog_project_id belongs to (default 1). */
+  posthog_key?: number;
   posthog_conversion_event?: string;
   hide?: boolean;
 };
@@ -30,6 +33,8 @@ export type Project = {
   gsc_property: string | null;
   posthog_project_id: string | null;
   posthog_project_name: string | null;
+  /** Which PostHog key reads this project (1 = POSTHOG_PERSONAL_API_KEY, 2 = POSTHOG_PERSONAL_API_KEY_2, ...). */
+  posthog_account: number | null;
   /** Set when one PostHog project tracks several of your sites: PostHog numbers then count only this domain's $host. */
   posthog_host_filter: string | null;
   posthog_conversion_event: string | null;
@@ -106,6 +111,9 @@ export function parseOverrides(raw: unknown): { overrides: Override[]; problems:
     const ph = text(r.posthog_project_id);
     if (ph && /^\d{1,12}$/.test(ph)) o.posthog_project_id = ph;
     else if (ph) problems.push(`${where} (${domain}): posthog_project_id must be a number. Ignored.`);
+    const keyN = r.posthog_key === undefined ? "" : text(r.posthog_key);
+    if (keyN && /^([1-9]|10)$/.test(keyN)) o.posthog_key = Number(keyN);
+    else if (keyN) problems.push(`${where} (${domain}): posthog_key must be a number from 1 to 10. Ignored.`);
     const ev = text(r.posthog_conversion_event);
     if (ev && EVENT.test(ev)) o.posthog_conversion_event = ev;
     else if (ev) problems.push(`${where} (${domain}): posthog_conversion_event isn't a valid event name. Ignored.`);
@@ -155,12 +163,12 @@ export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; over
   }
 
   // 3. PostHog: a fixed project from an override first, otherwise the project with the most pageviews on the domain.
-  const phById = new Map(input.posthog.map((p) => [p.id, p]));
   const used = new Set<string>();
   for (const d of drafts.values()) {
     const id = d.override?.posthog_project_id;
     if (!id) continue;
-    d.ph = phById.get(id) ?? { id, name: `PostHog project ${id}`, organization: "", hosts: [] };
+    const n = d.override?.posthog_key;
+    d.ph = input.posthog.find((p) => p.id === id && (!n || p.account === n)) ?? { id, name: `PostHog project ${id}`, organization: "", account: n ?? 1, hosts: [] };
     used.add(id);
   }
   for (const d of drafts.values()) {
@@ -217,6 +225,7 @@ export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; over
       gsc_property: d.gsc_property,
       posthog_project_id: d.ph?.id ?? null,
       posthog_project_name: d.ph?.name ?? null,
+      posthog_account: d.ph?.account ?? null,
       posthog_host_filter: shared && d.domain ? d.domain : null,
       posthog_conversion_event: d.override?.posthog_conversion_event ?? null,
       source: manual.has(d.key) ? "projects.json" : "discovered",

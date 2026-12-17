@@ -2,7 +2,7 @@ import "server-only";
 import { addDays, isoDate, periods, type Period } from "@/lib/analytics/dates";
 import { pctChange } from "@/lib/analytics/aggregate";
 import { POSTHOG_CAVEAT_LIST } from "@/lib/analytics/caveats";
-import { posthogConfig } from "@/lib/env";
+import { posthogAccount, posthogAccounts, type PosthogAccount } from "@/lib/env";
 import type { PhProject, Project } from "@/lib/discover";
 import { buildQuery, num, posthogErrorMessage, toObjects, type HogQLResponse, type QueryName, type QueryParams } from "./queries";
 
@@ -36,12 +36,19 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function run(projectId: string, name: QueryName, params: QueryParams) {
-  const cfg = posthogConfig();
-  if (!cfg) throw new PosthogError("PostHog isn't set up: add POSTHOG_HOST and POSTHOG_PERSONAL_API_KEY.", 0);
+const keyName = (n: number) => (n === 1 ? "POSTHOG_PERSONAL_API_KEY" : `POSTHOG_PERSONAL_API_KEY_${n}`);
+
+function accountFor(n: number): PosthogAccount {
+  const cfg = posthogAccount(n);
+  if (!cfg) throw new PosthogError(`PostHog isn't set up: ${keyName(n)} is missing.`, 0);
+  return cfg;
+}
+
+async function run(n: number, projectId: string, name: QueryName, params: QueryParams) {
+  const cfg = accountFor(n);
   if (!/^\d{1,12}$/.test(projectId)) throw new PosthogError("Invalid PostHog project id.", 400);
   const body = buildQuery(name, params);
-  const key = `${projectId}|${JSON.stringify(body.query.values)}|${name}`;
+  const key = `${cfg.host}|${n}|${projectId}|${JSON.stringify(body.query.values)}|${name}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.rows;
 
@@ -72,10 +79,8 @@ export function posthogPeriods(days: number, today = isoDate(new Date())) {
   return periods(days, addDays(today, -1));
 }
 
-/** GET a PostHog list endpoint and follow its pages, only ever on POSTHOG_HOST (the key is never sent anywhere else). */
-async function list<T>(path: string, maxPages = 10): Promise<T[]> {
-  const cfg = posthogConfig();
-  if (!cfg) throw new PosthogError("PostHog isn't set up: add POSTHOG_HOST and POSTHOG_PERSONAL_API_KEY.", 0);
+/** GET a PostHog list endpoint and follow its pages, only ever on that key's host (the key is never sent anywhere else). */
+async function list<T>(cfg: PosthogAccount, path: string, maxPages = 10): Promise<T[]> {
   const out: T[] = [];
   let url: string | null = `${cfg.host}${path}`;
   for (let i = 0; url && i < maxPages; i++) {
@@ -95,29 +100,55 @@ async function list<T>(path: string, maxPages = 10): Promise<T[]> {
 type ApiOrg = { id: string; name: string };
 type ApiProject = { id: number; name: string; is_demo?: boolean; ingested_event?: boolean };
 
-/** Every PostHog project the key can see, across all its organizations (demo projects and ones with no events left out). */
-export async function listPosthogProjects(): Promise<Omit<PhProject, "hosts">[]> {
-  const orgs = (await list<ApiOrg>("/api/organizations/")).filter((o) => /^[0-9a-f-]{36}$/i.test(String(o.id)));
+async function projectsFor(cfg: PosthogAccount): Promise<Omit<PhProject, "hosts">[]> {
+  const orgs = (await list<ApiOrg>(cfg, "/api/organizations/")).filter((o) => /^[0-9a-f-]{36}$/i.test(String(o.id)));
   const perOrg = await Promise.all(
-    orgs.map(async (o) => (await list<ApiProject>(`/api/organizations/${o.id}/projects/`)).map((p) => ({ ...p, organization: o.name }))),
+    orgs.map(async (o) => (await list<ApiProject>(cfg, `/api/organizations/${o.id}/projects/`)).map((p) => ({ ...p, organization: o.name }))),
   );
   return perOrg
     .flat()
     .filter((p) => Number.isInteger(p.id) && !p.is_demo && p.ingested_event !== false)
-    .slice(0, 40)
-    .map((p) => ({ id: String(p.id), name: String(p.name ?? `Project ${p.id}`), organization: p.organization }));
+    .map((p) => ({ id: String(p.id), name: String(p.name ?? `Project ${p.id}`), organization: p.organization, account: cfg.n }));
+}
+
+/**
+ * Every PostHog project any of your keys can see, across all their organizations (demo projects and ones with no
+ * events left out). A project two keys can both see is listed once. A key that fails is reported, not fatal.
+ */
+export async function listPosthogProjects(): Promise<{ projects: Omit<PhProject, "hosts">[]; problems: string[] }> {
+  const accounts = posthogAccounts();
+  const problems: string[] = [];
+  const results = await Promise.all(
+    accounts.map((cfg) =>
+      projectsFor(cfg).catch((e) => {
+        problems.push(`PostHog (${keyName(cfg.n)}): ${e instanceof PosthogError ? e.message : "couldn't list projects."}`);
+        return [];
+      }),
+    ),
+  );
+  const seen = new Set<string>();
+  const projects: Omit<PhProject, "hosts">[] = [];
+  results.forEach((list, i) => {
+    for (const p of list) {
+      const id = `${accounts[i].host}|${p.id}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      projects.push(p);
+    }
+  });
+  return { projects: projects.slice(0, 60), problems };
 }
 
 /** The websites a PostHog project's pageviews came from in the last 30 days, busiest first. */
-export async function posthogHosts(projectId: string): Promise<{ host: string; views: number }[]> {
+export async function posthogHosts(account: number, projectId: string): Promise<{ host: string; views: number }[]> {
   const today = isoDate(new Date());
-  const rows = await run(projectId, "hosts", { period: { start: addDays(today, -30), end: today }, limit: 10 });
+  const rows = await run(account, projectId, "hosts", { period: { start: addDays(today, -30), end: today }, limit: 10 });
   return rows.filter((r) => typeof r.host === "string" && r.host).map((r) => ({ host: String(r.host), views: num(r.views) }));
 }
 
 const need = (p: Project) => {
   if (!p.posthog_project_id) throw new PosthogError(`No PostHog project found for ${p.name}. If it has one, pin it with posthog_project_id in projects.json.`, 0);
-  return p.posthog_project_id;
+  return { n: p.posthog_account ?? 1, id: p.posthog_project_id };
 };
 
 const filterCaveat = (p: Project) =>
@@ -127,13 +158,15 @@ const filterCaveat = (p: Project) =>
 
 type Counts = { users: number; sessions: number; pageviews: number; events: number };
 
-async function counts(id: string, period: Period, domain: string | null): Promise<Counts> {
-  const [r] = await run(id, "summary", { period, domain });
+type Ref = { n: number; id: string };
+
+async function counts(ref: Ref, period: Period, domain: string | null): Promise<Counts> {
+  const [r] = await run(ref.n, ref.id, "summary", { period, domain });
   return { users: num(r?.users), sessions: num(r?.sessions), pageviews: num(r?.pageviews), events: num(r?.events) };
 }
 
-async function conversions(id: string, period: Period, event: string, domain: string | null) {
-  const [r] = await run(id, "conversions", { period, event, domain });
+async function conversions(ref: Ref, period: Period, event: string, domain: string | null) {
+  const [r] = await run(ref.n, ref.id, "conversions", { period, event, domain });
   return { count: num(r?.count), users: num(r?.users) };
 }
 
@@ -160,7 +193,7 @@ export async function posthogSummary(p: Project, days: number): Promise<PosthogS
   const [cur, prev, dau, convCur, convPrev] = await Promise.all([
     counts(id, current, domain),
     counts(id, previous, domain),
-    run(id, "daily_active_users", { period: current, domain }),
+    run(id.n, id.id, "daily_active_users", { period: current, domain }),
     ev ? conversions(id, current, ev, domain) : Promise.resolve(null),
     ev ? conversions(id, previous, ev, domain) : Promise.resolve(null),
   ]);
@@ -185,7 +218,10 @@ export async function posthogTopEvents(p: Project, days: number, limit = 20): Pr
   const id = need(p);
   const { current, previous } = posthogPeriods(days);
   const domain = p.posthog_host_filter;
-  const [cur, prev] = await Promise.all([run(id, "top_events", { period: current, limit, domain }), run(id, "top_events", { period: previous, limit: 50, domain })]);
+  const [cur, prev] = await Promise.all([
+    run(id.n, id.id, "top_events", { period: current, limit, domain }),
+    run(id.n, id.id, "top_events", { period: previous, limit: 50, domain }),
+  ]);
   const before = new Map(prev.map((r) => [String(r.event), num(r.count)]));
   return {
     project: p.slug,
@@ -202,6 +238,6 @@ export async function posthogTopEvents(p: Project, days: number, limit = 20): Pr
 export async function posthogTopPages(p: Project, days: number, limit = 20): Promise<{ project: string; period: Period; pages: TopPage[] }> {
   const id = need(p);
   const { current } = posthogPeriods(days);
-  const rows = await run(id, "top_pages", { period: current, limit, domain: p.posthog_host_filter });
+  const rows = await run(id.n, id.id, "top_pages", { period: current, limit, domain: p.posthog_host_filter });
   return { project: p.slug, period: current, pages: rows.map((r) => ({ path: String(r.path ?? "(none)"), views: num(r.views), visitors: num(r.visitors) })) };
 }
