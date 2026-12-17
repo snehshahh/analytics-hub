@@ -20,7 +20,7 @@ export function rateLimit(key: string, max: number, windowMs: number, now = Date
   return { ok: true, remaining: max - w.count, retryAfterSeconds: 0 };
 }
 
-/** The caller's IP as Vercel (or another proxy) reports it. */
+/** The caller's IP as the hosting proxy (Railway, Vercel, ...) reports it. */
 export function clientIp(req: Request): string {
   return req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }

@@ -40,7 +40,7 @@ Your projects live in `projects.json` (committed; nothing in it is secret):
   "posthog_project_id": "12345", "posthog_conversion_event": "user_signed_up" }
 ```
 
-Leave a value as `""` until you have it. To change the file on Vercel, commit it and redeploy. The Setup page
+Leave a value as `""` until you have it. To change it in production, commit and push (Railway redeploys). The Setup page
 flags any entry it can't use.
 
 ### 2. Google Cloud: Search Console API + service account
@@ -94,15 +94,21 @@ because PostHog rate-limits its query API.
 | `MCP_TOKEN_SECRET` | recommended | 32+ chars; seals MCP OAuth tokens. Change it to disconnect every AI app |
 | `MCP_API_KEY` | optional | fixed Bearer token for Claude Code / curl (32+ chars) |
 | `SESSION_SECRET` | optional | signs the login cookie instead of `ADMIN_PASSWORD` |
-| `PUBLIC_URL` | optional | public URL for OAuth metadata |
+| `PUBLIC_URL` | recommended | your Railway URL, e.g. `https://analytics-hub-production.up.railway.app` |
 
 Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
 
-### 6. Deploy on Vercel
-1. Push the repo to GitHub, import it in Vercel.
-2. Add the variables above under **Settings > Environment Variables** (Production), then deploy.
+### 6. Deploy on Railway
+1. Push the repo to GitHub (private is fine).
+2. On <https://railway.com>: **New Project > Deploy from GitHub repo**, pick `analytics-hub`. Railway detects
+   Next.js and runs `npm run build` then `npm start` (Node 22 from `package.json`). No config file needed.
+3. Open the service's **Variables** tab and add the variables above (**Raw Editor** lets you paste them all at once).
+4. **Settings > Networking > Generate Domain** to get a public `https://...up.railway.app` URL. Set `PUBLIC_URL` to it,
+   so the MCP sign-in links always use the right address.
+5. Railway redeploys on every push to `main`, which is also how `projects.json` changes go live.
 
-There's no cron and nothing to migrate: the app keeps no data of its own.
+There's no cron, database or volume to set up: the app keeps no data of its own. It runs as one always-on server,
+so the in-memory cache and rate limits are shared by every request.
 
 ## MCP
 
@@ -136,8 +142,8 @@ claude mcp add --transport http analytics-hub https://YOUR-APP/api/mcp --header 
 - Every page and `/api/analytics/*` route requires the session cookie; `/api/mcp`
   requires a sealed OAuth token or `MCP_API_KEY`.
 - Error messages are rewritten into short sentences: no tokens, keys or connection strings in responses or logs.
-- In-memory rate limits on the analytics API (30/min per IP), MCP (120/min per token), and OAuth endpoints. On serverless
-  each instance counts separately, so treat them as a speed bump.
+- In-memory rate limits on the analytics API (30/min per IP), MCP (120/min per token), and OAuth endpoints. They reset when the
+  server restarts.
 - `.env*` (except `.env.example`) and service-account key files are gitignored.
 
 ## Development
