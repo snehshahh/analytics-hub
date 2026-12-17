@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const gsc = { listSites: vi.fn() };
+const gsc = { listAllSites: vi.fn() };
 const ph = { listPosthogProjects: vi.fn(), posthogHosts: vi.fn() };
 
-vi.mock("@/lib/env", () => ({ serviceAccount: () => ({ client_email: "x", private_key: "y" }), posthogAccounts: () => [{ n: 1, host: "https://us.posthog.com", key: "k" }] }));
-vi.mock("@/lib/gsc/client", () => ({ GscError: class GscError extends Error {}, listSites: (...a: unknown[]) => gsc.listSites(...a) }));
+vi.mock("@/lib/env", () => ({ gscConnected: () => true, posthogAccounts: () => [{ n: 1, host: "https://us.posthog.com", key: "k" }] }));
+vi.mock("@/lib/gsc/client", () => ({ listAllSites: (...a: unknown[]) => gsc.listAllSites(...a) }));
 vi.mock("@/lib/posthog/client", () => ({
   PosthogError: class PosthogError extends Error {},
   listPosthogProjects: (...a: unknown[]) => ph.listPosthogProjects(...a),
@@ -19,7 +19,7 @@ const { PosthogError } = await import("@/lib/posthog/client");
 beforeEach(() => {
   refreshProjects();
   vi.clearAllMocks();
-  gsc.listSites.mockResolvedValue([{ siteUrl: "sc-domain:ipomilega.com", permissionLevel: "siteRestrictedUser" }]);
+  gsc.listAllSites.mockResolvedValue({ sites: [{ siteUrl: "sc-domain:ipomilega.com", permissionLevel: "siteRestrictedUser", account: 2 }], problems: [] });
   ph.listPosthogProjects.mockResolvedValue({
     projects: [
       { id: "11", name: "IPO Milega", organization: "A", account: 1 },
@@ -34,9 +34,9 @@ describe("project discovery", () => {
   it("finds Search Console sites and PostHog projects and pairs them", async () => {
     const d = await discover();
     expect(d.problems).toEqual([]);
-    expect(d.projects.map((p) => [p.slug, p.gsc_property, p.posthog_project_id, p.posthog_account])).toEqual([
-      ["ipomilega", "sc-domain:ipomilega.com", "11", 1],
-      ["offload", null, "22", 2],
+    expect(d.projects.map((p) => [p.slug, p.gsc_property, p.gsc_account, p.posthog_project_id, p.posthog_account])).toEqual([
+      ["ipomilega", "sc-domain:ipomilega.com", 2, "11", 1],
+      ["offload", null, null, "22", 2],
     ]);
     expect(ph.posthogHosts).toHaveBeenCalledWith(2, "22");
     expect((await getProjectBySlug("offload"))?.name).toBe("Offload");
@@ -46,10 +46,10 @@ describe("project discovery", () => {
   it("caches the list until refreshed", async () => {
     await discover();
     await discover();
-    expect(gsc.listSites).toHaveBeenCalledTimes(1);
+    expect(gsc.listAllSites).toHaveBeenCalledTimes(1);
     refreshProjects();
     await discover();
-    expect(gsc.listSites).toHaveBeenCalledTimes(2);
+    expect(gsc.listAllSites).toHaveBeenCalledTimes(2);
   });
 
   it("keeps going when one source fails, and says why", async () => {

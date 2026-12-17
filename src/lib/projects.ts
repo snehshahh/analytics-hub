@@ -1,14 +1,14 @@
 import "server-only";
 import overridesFile from "../../projects.json";
 import { buildProjects, parseOverrides, SLUG, type PhProject, type Project, type Site } from "./discover";
-import { posthogAccounts, serviceAccount } from "./env";
-import { GscError, listSites } from "./gsc/client";
+import { gscConnected, posthogAccounts } from "./env";
+import { listAllSites } from "./gsc/client";
 import { listPosthogProjects, posthogHosts, PosthogError } from "./posthog/client";
 
 export type { Project };
 
 /**
- * Your projects, discovered live: Search Console properties the service account can read, plus PostHog projects the
+ * Your projects, discovered live: Search Console properties your connected Google accounts can read, plus PostHog projects the
  * key can see, matched by domain (see discover.ts). projects.json only adds optional overrides.
  * The result is kept in memory for an hour (5 minutes if something failed); refreshProjects() forgets it.
  */
@@ -24,10 +24,10 @@ async function discoverNow(): Promise<Discovery> {
   const { overrides, problems: overrideProblems } = parseOverrides(overridesFile);
   problems.push(...overrideProblems);
 
-  const gsc: Promise<Site[]> = serviceAccount()
-    ? listSites().catch((e) => {
-        problems.push(`Search Console: ${e instanceof GscError ? e.message : "couldn't list properties."}`);
-        return [];
+  const gsc: Promise<Site[]> = gscConnected()
+    ? listAllSites().then(({ sites, problems: siteProblems }) => {
+        problems.push(...siteProblems);
+        return sites;
       })
     : Promise.resolve([]);
 

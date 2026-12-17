@@ -28,6 +28,40 @@ export function serviceAccount(): ServiceAccount | null {
   return null;
 }
 
+export const MAX_GOOGLE_ACCOUNTS = 5;
+
+/**
+ * A Google account Search Console is read as. "oauth": your own Gmail, signed in once with `npm run google:auth`
+ * (GOOGLE_OAUTH_CLIENT_ID + _SECRET, and one refresh token per account: GOOGLE_OAUTH_REFRESH_TOKEN, _2 ... _5).
+ * "service_account": the fallback when no Gmail is connected. Every token is read-only (webmasters.readonly).
+ */
+export type GscAccount =
+  | { n: number; mode: "oauth"; clientId: string; clientSecret: string; refreshToken: string }
+  | { n: number; mode: "service_account"; email: string; key: string };
+
+const tokenVar = (n: number) => (n === 1 ? "GOOGLE_OAUTH_REFRESH_TOKEN" : `GOOGLE_OAUTH_REFRESH_TOKEN_${n}`);
+
+export function gscAccounts(): GscAccount[] {
+  const e = process.env;
+  const clientId = e.GOOGLE_OAUTH_CLIENT_ID?.trim();
+  const clientSecret = e.GOOGLE_OAUTH_CLIENT_SECRET?.trim();
+  const out: GscAccount[] = [];
+  if (clientId && clientSecret) {
+    for (let n = 1; n <= MAX_GOOGLE_ACCOUNTS; n++) {
+      const refreshToken = e[tokenVar(n)]?.trim();
+      if (refreshToken) out.push({ n, mode: "oauth", clientId, clientSecret, refreshToken });
+    }
+  }
+  if (!out.length) {
+    const sa = serviceAccount();
+    if (sa) out.push({ n: 1, mode: "service_account", ...sa });
+  }
+  return out;
+}
+
+export const gscAccount = (n: number) => gscAccounts().find((a) => a.n === n) ?? null;
+export const gscConnected = () => gscAccounts().length > 0;
+
 export type PosthogAccount = { n: number; host: string; key: string };
 
 export const MAX_POSTHOG_KEYS = 10;
@@ -70,6 +104,11 @@ export function posthogProblems(): string[] {
 export type EnvStatus = {
   auth: boolean;
   gsc: boolean;
+  gscMode: "oauth" | "service_account" | null;
+  /** How many Gmail accounts are connected (0 when using a service account or nothing). */
+  gscGoogleAccounts: number;
+  /** GOOGLE_OAUTH_CLIENT_ID and _SECRET are set but no account has signed in yet: run npm run google:auth. */
+  gscNeedsSignIn: boolean;
   gscBadJson: boolean;
   posthog: boolean;
   posthogKeys: number;
@@ -82,12 +121,15 @@ export function envStatus(): EnvStatus {
   const sa = serviceAccount();
   return {
     auth: Boolean(e.ADMIN_PASSWORD),
-    gsc: Boolean(sa),
+    gsc: gscConnected(),
+    gscMode: gscAccounts()[0]?.mode ?? null,
+    gscGoogleAccounts: gscAccounts().filter((a) => a.mode === "oauth").length,
+    gscNeedsSignIn: Boolean(e.GOOGLE_OAUTH_CLIENT_ID && e.GOOGLE_OAUTH_CLIENT_SECRET) && !gscAccounts().some((a) => a.mode === "oauth"),
     gscBadJson: Boolean(e.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64) && !sa,
     posthog: posthogAccounts().length > 0,
     posthogKeys: posthogAccounts().length,
     posthogProblems: posthogProblems(),
     // The service account's email isn't a secret: you need it to grant access in Search Console.
-    serviceAccountEmail: sa?.email ?? null,
+    serviceAccountEmail: gscAccounts()[0]?.mode === "service_account" ? (sa?.email ?? null) : null,
   };
 }

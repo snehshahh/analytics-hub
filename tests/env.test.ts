@@ -36,3 +36,25 @@ describe("several PostHog keys", () => {
     expect(posthogProblems()).toEqual(["POSTHOG_HOST_2 must be an https URL like https://us.posthog.com or https://eu.posthog.com."]);
   });
 });
+
+describe("Google accounts for Search Console", async () => {
+  const { gscAccounts } = await import("@/lib/env");
+  const clearGoogle = () => {
+    for (const k of ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64", "GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"]) vi.stubEnv(k, "");
+    for (let n = 1; n <= 5; n++) vi.stubEnv(n === 1 ? "GOOGLE_OAUTH_REFRESH_TOKEN" : `GOOGLE_OAUTH_REFRESH_TOKEN_${n}`, "");
+  };
+  it("reads up to 5 signed-in Gmail accounts, keeping their numbers", () => {
+    clearGoogle();
+    vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "id");
+    vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "secret");
+    vi.stubEnv("GOOGLE_OAUTH_REFRESH_TOKEN", "t1");
+    vi.stubEnv("GOOGLE_OAUTH_REFRESH_TOKEN_3", "t3");
+    vi.stubEnv("GOOGLE_OAUTH_REFRESH_TOKEN_6", "ignored");
+    expect(gscAccounts().map((a) => [a.n, a.mode])).toEqual([[1, "oauth"], [3, "oauth"]]);
+  });
+  it("needs the client id and secret, and has nothing without them", () => {
+    clearGoogle();
+    vi.stubEnv("GOOGLE_OAUTH_REFRESH_TOKEN", "t1");
+    expect(gscAccounts()).toEqual([]);
+  });
+});

@@ -2,14 +2,15 @@ import { normalizeProperty } from "./gsc/rows";
 
 /**
  * Works out your projects from what the keys can see, so nothing has to be listed by hand:
- *   - every Search Console property the service account can read is a site (grouped by domain),
+ *   - every Search Console property your connected Google accounts can read is a site (grouped by domain),
  *   - every PostHog project is matched to the site whose domain its pageviews ($host) come from,
  *   - PostHog projects with no Search Console property become projects of their own.
  * projects.json only holds optional overrides (a nicer name or slug, a fixed PostHog project, a conversion event,
  * hiding a site). Pure: no I/O, unit tested.
  */
 
-export type Site = { siteUrl: string; permissionLevel?: string };
+/** account: which connected Google account (1-5) can read the property. */
+export type Site = { siteUrl: string; permissionLevel?: string; account?: number };
 /** account: which PostHog key (1 = POSTHOG_PERSONAL_API_KEY, 2 = _2, ...) can read the project. */
 export type PhProject = { id: string; name: string; organization: string; account: number; hosts: { host: string; views: number }[] };
 
@@ -31,6 +32,8 @@ export type Project = {
   /** The site's domain, e.g. "ipomilega.com". Null only for a PostHog project with no pageviews yet. */
   domain: string | null;
   gsc_property: string | null;
+  /** Which connected Google account (1-5) reads gsc_property. */
+  gsc_account: number | null;
   posthog_project_id: string | null;
   posthog_project_name: string | null;
   /** Which PostHog key reads this project (1 = POSTHOG_PERSONAL_API_KEY, 2 = POSTHOG_PERSONAL_API_KEY_2, ...). */
@@ -128,11 +131,14 @@ type Draft = {
   key: string;
   domain: string | null;
   gsc_property: string | null;
+  gsc_account: number | null;
+  gsc_rank: number;
   ph: PhProject | null;
   override: Override | null;
 };
 
 const isDomainProperty = (p: string) => p.startsWith("sc-domain:");
+const PERMISSION_RANK: Record<string, number> = { siteOwner: 3, siteFullUser: 2, siteRestrictedUser: 1 };
 
 /** Merges Search Console sites, PostHog projects and overrides into one project list. */
 export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; overrides: Override[] }): { projects: Project[]; problems: string[] } {
@@ -141,24 +147,37 @@ export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; over
   // Sites only projects.json knows about (not found in Search Console or PostHog).
   const manual = new Set<string>();
 
-  // 1. Search Console properties, one site per domain. A domain property beats URL-prefix ones; among URL-prefix
-  //    properties the shortest (the site root) wins.
+  // 1. Search Console properties (from every connected Google account), one site per domain. A domain property beats
+  //    URL-prefix ones; among URL-prefix properties the shortest (the site root) wins. The same property seen by two
+  //    accounts is read with the account that has the higher permission.
   for (const s of input.sites) {
     if (s.permissionLevel === "siteUnverifiedUser") continue;
     const prop = normalizeProperty(s.siteUrl);
     const domain = prop && domainOfProperty(prop);
     if (!prop || !domain) continue;
+    const rank = PERMISSION_RANK[s.permissionLevel ?? ""] ?? 0;
+    const account = s.account ?? 1;
     const d = drafts.get(domain);
-    if (!d) drafts.set(domain, { key: domain, domain, gsc_property: prop, ph: null, override: null });
-    else if (!d.gsc_property || (!isDomainProperty(d.gsc_property) && (isDomainProperty(prop) || prop.length < d.gsc_property.length))) d.gsc_property = prop;
+    if (!d) {
+      drafts.set(domain, { key: domain, domain, gsc_property: prop, gsc_account: account, gsc_rank: rank, ph: null, override: null });
+    } else if (!d.gsc_property || (!isDomainProperty(d.gsc_property) && (isDomainProperty(prop) || prop.length < d.gsc_property.length))) {
+      Object.assign(d, { gsc_property: prop, gsc_account: account, gsc_rank: rank });
+    } else if (d.gsc_property === prop && rank > d.gsc_rank) {
+      Object.assign(d, { gsc_account: account, gsc_rank: rank });
+    }
   }
 
   // 2. Overrides: attach to a found site, or add a site that wasn't found.
   for (const o of input.overrides) {
     if (!drafts.has(o.domain)) manual.add(o.domain);
-    const d = drafts.get(o.domain) ?? { key: o.domain, domain: o.domain, gsc_property: null, ph: null, override: null };
+    const d = drafts.get(o.domain) ?? { key: o.domain, domain: o.domain, gsc_property: null, gsc_account: null, gsc_rank: 0, ph: null, override: null };
     d.override = o;
-    if (o.gsc_property) d.gsc_property = o.gsc_property;
+    if (o.gsc_property && o.gsc_property !== d.gsc_property) {
+      // A property found by discovery keeps its account; one only named here is read with account 1.
+      const found = input.sites.find((s) => normalizeProperty(s.siteUrl) === o.gsc_property);
+      d.gsc_property = o.gsc_property;
+      d.gsc_account = found?.account ?? 1;
+    }
     drafts.set(o.domain, d);
   }
 
@@ -191,7 +210,7 @@ export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; over
     const top = p.hosts.map((h) => domainOfHost(h.host)).find((x): x is string => Boolean(x));
     const key = top ?? `posthog:${p.id}`;
     if (drafts.has(key)) continue;
-    drafts.set(key, { key, domain: top ?? null, gsc_property: null, ph: p, override: null });
+    drafts.set(key, { key, domain: top ?? null, gsc_property: null, gsc_account: null, gsc_rank: 0, ph: p, override: null });
   }
 
   const visible = [...drafts.values()].filter((d) => !d.override?.hide);
@@ -223,6 +242,7 @@ export function buildProjects(input: { sites: Site[]; posthog: PhProject[]; over
       name: d.override?.name || phName || d.domain || d.ph?.name || slug,
       domain: d.domain,
       gsc_property: d.gsc_property,
+      gsc_account: d.gsc_property ? (d.gsc_account ?? 1) : null,
       posthog_project_id: d.ph?.id ?? null,
       posthog_project_name: d.ph?.name ?? null,
       posthog_account: d.ph?.account ?? null,

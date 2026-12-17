@@ -7,16 +7,16 @@ A free, self-hosted alternative to paid tools like Ryze AI.
 - **Dashboard** at `/analytics`: project switcher, 7 / 28 / 90 days, compare vs previous period, GSC cards
   (clicks, impressions, CTR, avg position), PostHog cards (users, sessions, top event, conversions), top queries,
   pages, events and pages, opportunities, and an editable Weekly wins draft with a copy button. Nothing is posted anywhere.
-- **Projects are found automatically.** Every Search Console property the service account can read is a project, and
+- **Projects are found automatically.** Every Search Console property your connected Gmail accounts can read is a project, and
   each PostHog project is matched to the site its pageviews come from. Add a site to Search Console or PostHog and it
   shows up; nothing to list by hand.
-- **Setup** at `/analytics/admin`: which env vars are set, which properties the service account can read, the
+- **Setup** at `/analytics/admin`: which env vars are set, which properties your Google accounts can read, the
   projects it found (and how they were matched), and a **Refresh list** button.
 - **No database.** Every number is fetched live from the Search Console and PostHog APIs when you open the
   dashboard or call a tool, and kept in memory for a few minutes (15 for GSC, 10 for PostHog) to save quota.
 - **MCP server** at `/api/mcp` with 11 read-only tools (scope `analytics:read`).
 
-Stack: Next.js 16 (App Router), `google-auth-library` (service account, `webmasters.readonly`
+Stack: Next.js 16 (App Router), `google-auth-library` (your Gmail via OAuth or a service account, `webmasters.readonly`
 only), PostHog's query API with predefined HogQL only. All keys stay on the server.
 
 ## Honest numbers
@@ -37,7 +37,7 @@ npm install
 ```
 
 ### How projects are found
-1. **Search Console:** each property the service account can read becomes a project, one per domain (a domain
+1. **Search Console:** each property your connected Google accounts can read becomes a project, one per domain (a domain
    property like `sc-domain:example.com` wins over URL-prefix ones for the same site).
 2. **PostHog:** for each project your key can see (all organizations), the app asks which `$host` its pageviews came
    from in the last 30 days and pairs it with the matching site. `www.` and subdomains count as the same site.
@@ -62,7 +62,24 @@ The list is cached for an hour. After adding a site, click **Refresh list** on `
 `name`, `slug`, `gsc_property` and `posthog_project_id` (pin a match the app couldn't make, e.g. a project with
 no pageviews yet; add `"posthog_key": 2` if it belongs to `POSTHOG_PERSONAL_API_KEY_2`), `posthog_conversion_event` (shown as a conversions card), and `hide`. Push to deploy changes.
 
-### 2. Google Cloud: Search Console API + service account
+### 2. Google: connect your Gmail accounts (recommended)
+The app reads Search Console **as you**: every site your Gmail can open shows up, no per-site setup. Up to 5 Gmails.
+Read-only: it only ever asks for `webmasters.readonly`.
+
+1. <https://console.cloud.google.com/> > pick a project > **APIs & Services > Library** > **Google Search Console API** > **Enable**.
+2. **APIs & Services > OAuth consent screen** (Google Auth Platform): **Get started**, app name `analytics-hub`,
+   your email, Audience **External**, finish. Then **Audience > Publish app** (so tokens don't expire after 7 days;
+   no review needed for a personal app). Google will show "Google hasn't verified this app": click **Continue**.
+3. **Clients > Create client**, type **Desktop app**, any name. Copy the **Client ID** and **Client secret**.
+4. Put them in `.env.local` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`.
+5. Run `npm run google:auth`, sign in with Gmail #1, tick Search Console. It prints `GOOGLE_OAUTH_REFRESH_TOKEN=...`.
+   For more Gmails: `npm run google:auth -- 2` (up to `-- 5`), each gives `GOOGLE_OAUTH_REFRESH_TOKEN_2` etc.
+6. Add the client ID, secret and every refresh token to Railway **Variables**.
+
+A site visible to two Gmails is read with whichever has the higher permission. To disconnect a Gmail, remove its
+variable (or revoke at <https://myaccount.google.com/permissions>).
+
+### 2b. Alternative: Search Console API + service account
 1. Go to <https://console.cloud.google.com/>, create (or pick) a project.
 2. **APIs & Services > Library**, search **Google Search Console API**, click **Enable**.
 3. **IAM & Admin > Service Accounts > Create service account**. Any name (e.g. `analytics-hub-reader`). Skip the
@@ -78,7 +95,7 @@ no pageviews yet; add `"posthog_key": 2` if it belongs to `POSTHOG_PERSONAL_API_
 
 The app only ever asks Google for `https://www.googleapis.com/auth/webmasters.readonly`.
 
-### 3. Give the service account access to each property
+### 3. (Service account only) give it access to each property
 For **each** property you want in the app:
 1. Open <https://search.google.com/search-console>, pick the property.
 2. **Settings > Users and permissions > Add user**.
@@ -109,7 +126,9 @@ because PostHog rate-limits its query API.
 | Name | Required | What |
 | --- | --- | --- |
 | `ADMIN_PASSWORD` | yes | dashboard password |
-| `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64` | for GSC | base64 of the key JSON (or the next two) |
+| `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` | for GSC | OAuth client (Desktop app) from Google Cloud |
+| `GOOGLE_OAUTH_REFRESH_TOKEN`, `_2` ... `_5` | for GSC | from `npm run google:auth [-- n]`, one per Gmail |
+| `GOOGLE_SERVICE_ACCOUNT_JSON_BASE64` | alternative | base64 of the key JSON (used only if no Gmail is connected) |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `_PRIVATE_KEY` | for GSC | alternative to the base64 JSON |
 | `POSTHOG_PERSONAL_API_KEY` | for PostHog | personal key with `query:read`, `project:read`, `organization:read` |
 | `POSTHOG_HOST` | optional | `https://us.posthog.com` (default) or `https://eu.posthog.com` |

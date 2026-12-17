@@ -1,5 +1,5 @@
 import "server-only";
-import { searchAnalytics } from "@/lib/gsc/client";
+import { searchAnalytics, type Prop } from "@/lib/gsc/client";
 import { newestDate, ROW_LIMIT, rowsToStats, rowsToTotals } from "@/lib/gsc/rows";
 import type { Project } from "@/lib/discover";
 import { compareKeys, compareTotals, findOpportunities, topMovers, type KeyStats, type Opportunities, type Totals, type TotalsComparison } from "./aggregate";
@@ -10,22 +10,22 @@ import { addDays, GSC_LAG_DAYS, isoDate, periods, type Period } from "./dates";
 
 export type Dimension = "query" | "page";
 
-const need = (p: Project) => {
-  if (!p.gsc_property) throw new Error(`${p.name} has no Search Console property the service account can read.`);
-  return p.gsc_property;
+const need = (p: Project): Prop => {
+  if (!p.gsc_property) throw new Error(`${p.name} has no Search Console property the connected Google account can read.`);
+  return { account: p.gsc_account ?? 1, property: p.gsc_property };
 };
 
-const totalsFor = async (property: string, p: Period): Promise<Totals> => rowsToTotals(await searchAnalytics(property, { startDate: p.start, endDate: p.end }));
+const totalsFor = async (property: Prop, p: Period): Promise<Totals> => rowsToTotals(await searchAnalytics(property, { startDate: p.start, endDate: p.end }));
 
 /** Per query or per page for a period. The API sorts by clicks; `order: "impressions"` re-sorts what came back. */
-export async function byDimension(property: string, dim: Dimension, p: Period, limit: number, order: "clicks" | "impressions" = "clicks"): Promise<KeyStats[]> {
+export async function byDimension(property: Prop, dim: Dimension, p: Period, limit: number, order: "clicks" | "impressions" = "clicks"): Promise<KeyStats[]> {
   const rows = rowsToStats(await searchAnalytics(property, { startDate: p.start, endDate: p.end, dimensions: [dim], rowLimit: Math.min(limit, ROW_LIMIT) }));
   return order === "impressions" ? rows.sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks) : rows;
 }
 
 export type DailyPoint = { date: string; clicks: number; impressions: number };
 
-async function daily(property: string, p: Period): Promise<DailyPoint[]> {
+async function daily(property: Prop, p: Period): Promise<DailyPoint[]> {
   const rows = await searchAnalytics(property, { startDate: p.start, endDate: p.end, dimensions: ["date"], rowLimit: 500 });
   return rowsToStats(rows)
     .map((r) => ({ date: r.key, clicks: r.clicks, impressions: r.impressions }))
@@ -35,7 +35,7 @@ async function daily(property: string, p: Period): Promise<DailyPoint[]> {
 export type GscWindow = { current: Period; previous: Period; data_through: string };
 
 /** Windows ending on the newest day Search Console has final data for (asked from the API, usually 2-3 days ago). */
-export async function gscWindow(property: string, days: number, today = isoDate(new Date())): Promise<GscWindow> {
+export async function gscWindow(property: Prop, days: number, today = isoDate(new Date())): Promise<GscWindow> {
   const recent = await searchAnalytics(property, { startDate: addDays(today, -10), endDate: addDays(today, -1), dimensions: ["date"], rowLimit: 20 });
   const end = newestDate(recent) ?? addDays(today, -GSC_LAG_DAYS);
   const { current, previous } = periods(days, end);

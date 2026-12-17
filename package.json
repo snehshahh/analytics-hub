@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "google:auth": "node scripts/google-auth.mjs"
   },
   "dependencies": {
     "google-auth-library": "^11.4.1",

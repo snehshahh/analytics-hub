@@ -107,3 +107,21 @@ describe("buildProjects", () => {
     expect(problems).toHaveLength(4);
   });
 });
+
+describe("several Google accounts", () => {
+  it("remembers which account reads each site, preferring the higher permission", () => {
+    const { projects } = buildProjects({
+      sites: [
+        { siteUrl: "sc-domain:a.com", permissionLevel: "siteRestrictedUser", account: 1 },
+        { siteUrl: "sc-domain:a.com", permissionLevel: "siteOwner", account: 3 },
+        { siteUrl: "https://b.com/", permissionLevel: "siteOwner", account: 2 },
+      ],
+      posthog: [],
+      overrides: [],
+    });
+    expect(projects.map((p) => [p.domain, p.gsc_account])).toEqual([
+      ["a.com", 3],
+      ["b.com", 2],
+    ]);
+  });
+});

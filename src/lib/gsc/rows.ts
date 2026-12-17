@@ -77,7 +77,11 @@ export function urlInProperty(url: string, property: string): boolean {
 }
 
 /** A short, safe sentence for a Search Console API failure. Never includes tokens or keys. */
-export function gscErrorMessage(status: number, apiMessage: string | undefined, property: string, serviceAccount: string | null): string {
+export function gscErrorMessage(status: number, apiMessage: string | undefined, property: string, serviceAccount: string | null, viaOAuth = false): string {
+  if (viaOAuth) {
+    if (status === 403) return `The connected Google account can't read ${property} in Search Console. Check it's an owner or user of that property.`;
+    if (status === 401) return "Google rejected the saved sign-in. Run npm run google:auth again and update the refresh token variable.";
+  }
   const who = serviceAccount ? `The service account ${serviceAccount}` : "The service account";
   if (status === 403) {
     return `${who} can't read ${property}. In Search Console open the property, Settings > Users and permissions > Add user, and add it as a Restricted user.`;

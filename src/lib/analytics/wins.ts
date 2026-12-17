@@ -1,5 +1,5 @@
 import "server-only";
-import { posthogAccounts, serviceAccount } from "@/lib/env";
+import { posthogAccounts, gscConnected } from "@/lib/env";
 import { GscError } from "@/lib/gsc/client";
 import { posthogPeriods, posthogSummary, PosthogError } from "@/lib/posthog/client";
 import type { Project } from "@/lib/discover";
@@ -13,7 +13,7 @@ export async function weeklyWins(project: Project, days = 7) {
   let queries: Awaited<ReturnType<typeof gscCompare>> | null = null;
   let pages: Awaited<ReturnType<typeof gscCompare>> | null = null;
   if (!project.gsc_property) notes.push("No Search Console property for this site.");
-  else if (!serviceAccount()) notes.push("Search Console isn't connected (GOOGLE_SERVICE_ACCOUNT_* not set).");
+  else if (!gscConnected()) notes.push("Search Console isn't connected.");
   else {
     try {
       [queries, pages] = await Promise.all([gscCompare(project, days, "query", 5), gscCompare(project, days, "page", 3)]);

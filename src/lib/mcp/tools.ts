@@ -51,8 +51,8 @@ async function project(a: Args): Promise<Project> {
 }
 
 const needGsc = (p: Project) => {
-  if (!p.gsc_property) throw new ToolInputError(`${p.name} has no Search Console property the service account can read. Add the service account to it in Search Console.`);
-  return p.gsc_property;
+  if (!p.gsc_property) throw new ToolInputError(`${p.name} has no Search Console property the connected Google accounts can read.`);
+  return { account: p.gsc_account ?? 1, property: p.gsc_property };
 };
 const needPosthog = (p: Project) => {
   if (!p.posthog_project_id) throw new ToolInputError(`No PostHog project was matched to ${p.name}. If it has one, pin it with posthog_project_id in projects.json.`);
@@ -80,7 +80,7 @@ export const TOOLS: Tool[] = [
     name: "list_analytics_projects",
     title: "List analytics projects",
     description:
-      "Your projects, found automatically: every Search Console property the service account can read, matched by " +
+      "Your projects, found automatically: every Search Console property your connected Google accounts can read, matched by " +
       "domain to the PostHog project whose pageviews come from it. Gives each project's slug for the other tools.",
     scope: "analytics:read",
     inputSchema: schema({}),
@@ -92,6 +92,7 @@ export const TOOLS: Tool[] = [
           name: p.name,
           domain: p.domain,
           gsc_property: p.gsc_property,
+          google_account: p.gsc_account,
           posthog_project_id: p.posthog_project_id,
           posthog_project_name: p.posthog_project_name,
           posthog_key: p.posthog_account,
@@ -174,7 +175,7 @@ export const TOOLS: Tool[] = [
       const p = await project(a);
       const prop = needGsc(p);
       if (typeof a.url !== "string" || a.url.length > 2000) throw new ToolInputError("url must be a full URL.");
-      if (!urlInProperty(a.url, prop)) throw new ToolInputError(`That URL isn't part of ${prop}.`);
+      if (!urlInProperty(a.url, prop.property)) throw new ToolInputError(`That URL isn't part of ${prop.property}.`);
       return { project: p.slug, url: a.url, inspection: await inspectUrl(prop, a.url), note: "Index status as Google last saw it, not a live fetch. URL Inspection quota: about 2,000 per property per day." };
     },
   },
@@ -187,7 +188,7 @@ export const TOOLS: Tool[] = [
     run: async (a) => {
       const p = await project(a);
       const prop = needGsc(p);
-      return { project: p.slug, property: prop, sitemaps: await listSitemaps(prop), note: "Google no longer reports indexed counts per sitemap." };
+      return { project: p.slug, property: prop.property, sitemaps: await listSitemaps(prop), note: "Google no longer reports indexed counts per sitemap." };
     },
   },
   {

@@ -33,7 +33,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: SP
       <div className="space-y-4">
         <Notice title="No projects found yet">
           <p>
-            Projects are found automatically from the Search Console properties the service account can read and the PostHog
+            Projects are found automatically from the Search Console properties your Google accounts can read and the PostHog
             projects your key can see. Connect at least one of them; <Link className="underline" href="/analytics/admin">Setup</Link> shows what&apos;s missing.
           </p>
         </Notice>
@@ -77,8 +77,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: SP
       </div>
 
       {!env.gsc && (
-        <Notice tone="warn" title={env.gscBadJson ? "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 couldn't be read" : "Search Console isn't connected"}>
-          <p>Add the service-account variables from <code>.env.example</code> to see Search Console numbers.</p>
+        <Notice tone="warn" title={env.gscNeedsSignIn ? "Search Console: sign in with Google to finish" : env.gscBadJson ? "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 couldn't be read" : "Search Console isn't connected"}>
+          <p>Connect your Google account (GOOGLE_OAUTH_* in <code>.env.example</code>, then <code>npm run google:auth</code>) to see Search Console numbers.</p>
         </Notice>
       )}
       {!env.posthog && (
@@ -111,7 +111,7 @@ async function GscSection({ project, days, compare }: { project: Project; days: 
     return (
       <Section title={title}>
         <Notice title="No Search Console property for this project">
-          The service account can&apos;t read a Search Console property for {project.domain ?? "this site"}. In Search Console, add it as a Restricted user to that property (<Link className="underline" href="/analytics/admin">Setup</Link> shows its email).
+          None of the connected Google accounts can read a Search Console property for {project.domain ?? "this site"}. <Link className="underline" href="/analytics/admin">Setup</Link> lists the properties they can read.
         </Notice>
       </Section>
     );
