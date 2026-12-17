@@ -1,29 +1,67 @@
-import { describe, expect, it } from "vitest";
-import { listProjects, parseProjects } from "@/lib/projects";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-describe("projects.json", () => {
-  it("loads the committed file without problems", () => {
-    expect(listProjects().length).toBeGreaterThan(0);
+vi.mock("server-only", () => ({}));
+
+const gsc = { listSites: vi.fn() };
+const ph = { listPosthogProjects: vi.fn(), posthogHosts: vi.fn() };
+
+vi.mock("@/lib/env", () => ({ serviceAccount: () => ({ client_email: "x", private_key: "y" }), posthogConfig: () => ({ host: "https://us.posthog.com", key: "k" }) }));
+vi.mock("@/lib/gsc/client", () => ({ GscError: class GscError extends Error {}, listSites: (...a: unknown[]) => gsc.listSites(...a) }));
+vi.mock("@/lib/posthog/client", () => ({
+  PosthogError: class PosthogError extends Error {},
+  listPosthogProjects: (...a: unknown[]) => ph.listPosthogProjects(...a),
+  posthogHosts: (...a: unknown[]) => ph.posthogHosts(...a),
+}));
+
+const { discover, getProjectBySlug, refreshProjects } = await import("@/lib/projects");
+const { PosthogError } = await import("@/lib/posthog/client");
+
+beforeEach(() => {
+  refreshProjects();
+  vi.clearAllMocks();
+  gsc.listSites.mockResolvedValue([{ siteUrl: "sc-domain:ipomilega.com", permissionLevel: "siteRestrictedUser" }]);
+  ph.listPosthogProjects.mockResolvedValue([
+    { id: "11", name: "IPO Milega", organization: "A" },
+    { id: "22", name: "Offload", organization: "B" },
+  ]);
+  ph.posthogHosts.mockImplementation(async (id: string) => (id === "11" ? [{ host: "ipomilega.com", views: 500 }] : [{ host: "offload.app", views: 90 }]));
+});
+
+describe("project discovery", () => {
+  it("finds Search Console sites and PostHog projects and pairs them", async () => {
+    const d = await discover();
+    expect(d.problems).toEqual([]);
+    expect(d.projects.map((p) => [p.slug, p.gsc_property, p.posthog_project_id])).toEqual([
+      ["ipomilega", "sc-domain:ipomilega.com", "11"],
+      ["offload", null, "22"],
+    ]);
+    expect((await getProjectBySlug("offload"))?.name).toBe("Offload");
+    expect(await getProjectBySlug("../etc")).toBeNull();
   });
 
-  it("normalizes good entries and empties become null", () => {
-    const { projects, problems } = parseProjects({
-      projects: [{ slug: "IPO-Milega", name: "IPO Milega", gsc_property: "sc-domain:IPOmilega.com", posthog_project_id: 12345, posthog_conversion_event: "" }],
-    });
-    expect(problems).toEqual([]);
-    expect(projects[0]).toEqual({ slug: "ipo-milega", name: "IPO Milega", gsc_property: "sc-domain:ipomilega.com", posthog_project_id: "12345", posthog_conversion_event: null });
+  it("caches the list until refreshed", async () => {
+    await discover();
+    await discover();
+    expect(gsc.listSites).toHaveBeenCalledTimes(1);
+    refreshProjects();
+    await discover();
+    expect(gsc.listSites).toHaveBeenCalledTimes(2);
   });
 
-  it("reports bad entries instead of using them", () => {
-    const { projects, problems } = parseProjects({
-      projects: [
-        { slug: "bad slug!", name: "x" },
-        { slug: "a", gsc_property: "not a property", posthog_project_id: "abc", posthog_conversion_event: "x' or 1=1 --" },
-        { slug: "a", name: "dupe" },
-      ],
+  it("keeps going when one source fails, and says why", async () => {
+    ph.listPosthogProjects.mockRejectedValue(new PosthogError("The PostHog key can't list your projects.", 403));
+    const d = await discover();
+    expect(d.projects.map((p) => p.slug)).toEqual(["ipomilega"]);
+    expect(d.problems.join(" ")).toMatch(/can't list your projects/);
+  });
+
+  it("still lists a PostHog project whose host lookup failed", async () => {
+    ph.posthogHosts.mockImplementation(async (id: string) => {
+      if (id === "22") throw new PosthogError("rate limited", 429);
+      return [{ host: "ipomilega.com", views: 500 }];
     });
-    expect(projects).toHaveLength(1);
-    expect(projects[0]).toMatchObject({ slug: "a", name: "a", gsc_property: null, posthog_project_id: null, posthog_conversion_event: null });
-    expect(problems).toHaveLength(5);
+    const d = await discover();
+    expect(d.projects.find((p) => p.posthog_project_id === "22")?.name).toBe("Offload");
+    expect(d.problems.join(" ")).toMatch(/Offload.*rate limited/);
   });
 });

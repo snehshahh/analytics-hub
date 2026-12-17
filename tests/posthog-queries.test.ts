@@ -42,3 +42,25 @@ describe("predefined HogQL", () => {
     expect(posthogErrorMessage(401)).not.toMatch(/phx_/);
   });
 });
+
+describe("site filter for a shared PostHog project", () => {
+  const period = { start: "2026-12-01", end: "2026-12-07" };
+
+  it("adds a fixed $host condition and passes the domain as a value", () => {
+    const q = buildQuery("summary", { period, domain: "plageryou.com" });
+    expect(q.query.query).toContain("properties.$host = {domain} OR endsWith(properties.$host, {dot_domain})");
+    expect(q.query.values).toMatchObject({ domain: "plageryou.com", dot_domain: ".plageryou.com" });
+    expect(q.query.query).not.toContain("plageryou");
+  });
+
+  it("leaves the filter out when there's no domain, and on the hosts query", () => {
+    expect(buildQuery("summary", { period }).query.query).not.toContain("{host_filter}");
+    expect(buildQuery("summary", { period }).query.query).not.toContain("$host");
+    expect(buildQuery("hosts", { period, domain: "x.com", limit: 10 }).query.values.domain).toBeUndefined();
+  });
+
+  it("rejects anything that isn't a plain domain", () => {
+    expect(() => buildQuery("summary", { period, domain: "x.com') OR 1=1 --" })).toThrow();
+    expect(() => buildQuery("summary", { period, domain: "localhost" })).toThrow();
+  });
+});

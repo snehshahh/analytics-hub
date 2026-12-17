@@ -1,7 +1,9 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { checkPassword, safeNext, signOut, startSession } from "@/lib/auth";
+import { checkPassword, isSignedIn, safeNext, signOut, startSession } from "@/lib/auth";
+import { refreshProjects } from "@/lib/projects";
 
 export type Result = { ok: boolean; message: string };
 
@@ -15,4 +17,11 @@ export async function loginAction(_: Result | null, form: FormData): Promise<Res
 export async function logoutAction() {
   await signOut();
   redirect("/login");
+}
+
+/** Forgets the cached project list so it's looked up again (after adding a site or a PostHog project). */
+export async function refreshProjectsAction() {
+  if (!(await isSignedIn())) redirect("/login?next=/analytics/admin");
+  refreshProjects();
+  revalidatePath("/analytics", "layout");
 }

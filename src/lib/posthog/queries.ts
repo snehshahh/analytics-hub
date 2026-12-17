@@ -7,9 +7,11 @@ import { addDays, isIsoDate, type Period } from "@/lib/analytics/dates";
  * Pure, unit tested.
  */
 
-export type QueryName = "summary" | "daily_active_users" | "top_events" | "top_pages" | "conversions";
+export type QueryName = "summary" | "daily_active_users" | "top_events" | "top_pages" | "conversions" | "hosts";
 
-const RANGE = "timestamp >= toDateTime({start}) AND timestamp < toDateTime({end})";
+// {host_filter} becomes either nothing or a fixed condition on $host (see buildQuery); the domain itself is a placeholder value.
+const RANGE = "timestamp >= toDateTime({start}) AND timestamp < toDateTime({end}){host_filter}";
+const HOST_FILTER = " AND (properties.$host = {domain} OR endsWith(properties.$host, {dot_domain}))";
 
 const SQL: Record<QueryName, string> = {
   summary: `SELECT count(DISTINCT person_id) AS users, count(DISTINCT properties.$session_id) AS sessions, countIf(event = '$pageview') AS pageviews, count() AS events FROM events WHERE ${RANGE}`,
@@ -17,12 +19,17 @@ const SQL: Record<QueryName, string> = {
   top_events: `SELECT event, count() AS count, count(DISTINCT person_id) AS users FROM events WHERE ${RANGE} GROUP BY event ORDER BY count DESC LIMIT {limit}`,
   top_pages: `SELECT properties.$pathname AS path, count() AS views, count(DISTINCT person_id) AS visitors FROM events WHERE event = '$pageview' AND ${RANGE} GROUP BY path ORDER BY views DESC LIMIT {limit}`,
   conversions: `SELECT count() AS count, count(DISTINCT person_id) AS users FROM events WHERE event = {event} AND ${RANGE}`,
+  // Which websites a project's pageviews come from: used to match PostHog projects to Search Console sites.
+  hosts: `SELECT properties.$host AS host, count() AS views FROM events WHERE event = '$pageview' AND ${RANGE} GROUP BY host ORDER BY views DESC LIMIT {limit}`,
 };
+
+const DOMAIN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 export const EVENT_NAME = /^[\w$.:\- ]{1,200}$/;
 export const MAX_LIMIT = 50;
 
-export type QueryParams = { period: Period; limit?: number; event?: string };
+/** domain: count only events whose $host is this domain or a subdomain of it (for a PostHog project shared by several sites). */
+export type QueryParams = { period: Period; limit?: number; event?: string; domain?: string | null };
 
 export type HogQLRequest = { query: { kind: "HogQLQuery"; query: string; values: Record<string, string | number> }; name: string };
 
@@ -39,6 +46,14 @@ export function buildQuery(name: QueryName, params: QueryParams): HogQLRequest {
     const n = Math.trunc(Number(params.limit ?? 20));
     const limit = Math.min(MAX_LIMIT, Math.max(1, Number.isFinite(n) ? n : 20));
     sql = sql.replace("{limit}", String(limit));
+  }
+  if (params.domain && name !== "hosts") {
+    if (!DOMAIN.test(params.domain)) throw new Error("Invalid site domain.");
+    sql = sql.replace("{host_filter}", HOST_FILTER);
+    values.domain = params.domain;
+    values.dot_domain = `.${params.domain}`;
+  } else {
+    sql = sql.replace("{host_filter}", "");
   }
   if (sql.includes("{event}")) {
     if (!params.event || !EVENT_NAME.test(params.event)) throw new Error("Invalid conversion event name.");
@@ -67,7 +82,7 @@ export const num = (v: string | number | null | undefined) => (v === null || v =
 /** A short, safe sentence for a PostHog API failure. Never includes the key. */
 export function posthogErrorMessage(status: number, detail?: string): string {
   if (status === 401) return "PostHog rejected the personal API key. Check POSTHOG_PERSONAL_API_KEY.";
-  if (status === 403) return "The PostHog key can't read this project. Give it the query:read scope and access to this project (or organization).";
+  if (status === 403) return "The PostHog key can't do this. Give it the query:read, project:read and organization:read scopes, with access to your organizations.";
   if (status === 404) return "PostHog has no project with that id on this host. Check the project id and POSTHOG_HOST (us vs eu).";
   if (status === 429) return "PostHog rate limit reached. Try again in a few minutes.";
   return `PostHog API error ${status}${detail ? `: ${detail.slice(0, 200)}` : ""}.`;

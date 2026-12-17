@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Project } from "@/lib/discover";
 import type { SearchAnalyticsBody } from "@/lib/gsc/client";
 
 vi.mock("server-only", () => ({}));
@@ -34,7 +35,10 @@ vi.mock("@/lib/gsc/client", () => ({
 }));
 
 const { gscCompare, gscOpportunities, gscSummary, gscTop } = await import("@/lib/analytics/gsc-report");
-const project = { slug: "ipo-milega", name: "IPO Milega", gsc_property: "sc-domain:x.com", posthog_project_id: null, posthog_conversion_event: null };
+const project: Project = {
+  slug: "ipo-milega", name: "IPO Milega", domain: "x.com", gsc_property: "sc-domain:x.com",
+  posthog_project_id: null, posthog_project_name: null, posthog_host_filter: null, posthog_conversion_event: null, source: "discovered",
+};
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -77,6 +81,6 @@ describe("live Search Console reports", () => {
   });
 
   it("refuses a project without a property", async () => {
-    await expect(gscSummary({ ...project, gsc_property: null }, 28)).rejects.toThrow(/gsc_property/);
+    await expect(gscSummary({ ...project, gsc_property: null }, 28)).rejects.toThrow(/Search Console property/);
   });
 });

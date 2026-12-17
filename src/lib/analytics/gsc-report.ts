@@ -1,7 +1,7 @@
 import "server-only";
 import { searchAnalytics } from "@/lib/gsc/client";
 import { newestDate, ROW_LIMIT, rowsToStats, rowsToTotals } from "@/lib/gsc/rows";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/discover";
 import { compareKeys, compareTotals, findOpportunities, topMovers, type KeyStats, type Opportunities, type Totals, type TotalsComparison } from "./aggregate";
 import { GSC_CAVEATS } from "./caveats";
 import { addDays, GSC_LAG_DAYS, isoDate, periods, type Period } from "./dates";
@@ -11,7 +11,7 @@ import { addDays, GSC_LAG_DAYS, isoDate, periods, type Period } from "./dates";
 export type Dimension = "query" | "page";
 
 const need = (p: Project) => {
-  if (!p.gsc_property) throw new Error(`${p.name} has no gsc_property in projects.json.`);
+  if (!p.gsc_property) throw new Error(`${p.name} has no Search Console property the service account can read.`);
   return p.gsc_property;
 };
 

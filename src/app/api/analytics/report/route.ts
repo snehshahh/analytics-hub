@@ -18,7 +18,7 @@ export async function GET(req: Request) {
 
   const q = new URL(req.url).searchParams;
   const days = parseRange(q.get("days"));
-  const project = getProjectBySlug(String(q.get("project") ?? ""));
+  const project = await getProjectBySlug(String(q.get("project") ?? ""));
   if (!project) return Response.json({ error: "unknown project" }, { status: 404 });
 
   let gsc: unknown = null;

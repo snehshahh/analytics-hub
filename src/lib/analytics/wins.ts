@@ -2,7 +2,7 @@ import "server-only";
 import { posthogConfig, serviceAccount } from "@/lib/env";
 import { GscError } from "@/lib/gsc/client";
 import { posthogPeriods, posthogSummary, PosthogError } from "@/lib/posthog/client";
-import type { Project } from "@/lib/projects";
+import type { Project } from "@/lib/discover";
 import { gscCompare } from "./gsc-report";
 import { highlights, weeklyWinsText, type WinsInput } from "./weekly-wins";
 
@@ -12,7 +12,7 @@ export async function weeklyWins(project: Project, days = 7) {
 
   let queries: Awaited<ReturnType<typeof gscCompare>> | null = null;
   let pages: Awaited<ReturnType<typeof gscCompare>> | null = null;
-  if (!project.gsc_property) notes.push("No gsc_property for this project in projects.json.");
+  if (!project.gsc_property) notes.push("No Search Console property for this site.");
   else if (!serviceAccount()) notes.push("Search Console isn't connected (GOOGLE_SERVICE_ACCOUNT_* not set).");
   else {
     try {

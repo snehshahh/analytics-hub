@@ -1,8 +1,3 @@
 {
-  "projects": [
-    { "slug": "offload", "name": "Offload", "gsc_property": "", "posthog_project_id": "", "posthog_conversion_event": "" },
-    { "slug": "ipo-milega", "name": "IPO Milega", "gsc_property": "", "posthog_project_id": "", "posthog_conversion_event": "" },
-    { "slug": "crisskross", "name": "CrissKross", "gsc_property": "", "posthog_project_id": "", "posthog_conversion_event": "" },
-    { "slug": "plageryou", "name": "Plageryou", "gsc_property": "", "posthog_project_id": "", "posthog_conversion_event": "" }
-  ]
+  "overrides": []
 }

@@ -13,9 +13,9 @@ import { envStatus } from "@/lib/env";
 import { fmtChange, fmtDay, fmtInt, fmtPos, fmtRatio } from "@/lib/format";
 import { GscError } from "@/lib/gsc/client";
 import { posthogSummary, posthogTopEvents, posthogTopPages, PosthogError, type TopEvent, type TopPage } from "@/lib/posthog/client";
-import { listProjects, type Project } from "@/lib/projects";
+import { discover, type Project } from "@/lib/projects";
 
-const gscMessage = (e: unknown) => (e instanceof GscError ? e.message : e instanceof Error && /gsc_property/.test(e.message) ? e.message : "Search Console request failed. Check the server logs.");
+const gscMessage = (e: unknown) => (e instanceof GscError ? e.message : e instanceof Error && /Search Console property/.test(e.message) ? e.message : "Search Console request failed. Check the server logs.");
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -27,12 +27,18 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: SP
   const sp = await searchParams;
   const env = envStatus();
 
-  const active = listProjects();
+  const { projects: active, problems } = await discover();
   if (!active.length) {
     return (
-      <Notice title="No projects yet">
-        <p>Add your projects to <code>projects.json</code> at the repo root and redeploy. See <Link className="underline" href="/analytics/admin">Setup</Link>.</p>
-      </Notice>
+      <div className="space-y-4">
+        <Notice title="No projects found yet">
+          <p>
+            Projects are found automatically from the Search Console properties the service account can read and the PostHog
+            projects your key can see. Connect at least one of them; <Link className="underline" href="/analytics/admin">Setup</Link> shows what&apos;s missing.
+          </p>
+        </Notice>
+        {problems.map((p) => <Notice key={p} tone="error" title="Couldn't look up projects">{p}</Notice>)}
+      </div>
     );
   }
 
@@ -105,7 +111,7 @@ async function GscSection({ project, days, compare }: { project: Project; days: 
     return (
       <Section title={title}>
         <Notice title="No Search Console property for this project">
-          Set <code>gsc_property</code> for <code>{project.slug}</code> in <code>projects.json</code>. <Link className="underline" href="/analytics/admin">Setup</Link> lists the properties the service account can read.
+          The service account can&apos;t read a Search Console property for {project.domain ?? "this site"}. In Search Console, add it as a Restricted user to that property (<Link className="underline" href="/analytics/admin">Setup</Link> shows its email).
         </Notice>
       </Section>
     );
@@ -197,7 +203,7 @@ async function PosthogSection({ project, days, compare, posthogReady }: { projec
   if (!project.posthog_project_id) {
     return (
       <Section title={title}>
-        <Notice title="No PostHog project id for this project">Set <code>posthog_project_id</code> for <code>{project.slug}</code> in <code>projects.json</code>.</Notice>
+        <Notice title="No PostHog project matched">No PostHog project your key can see has pageviews from {project.domain ?? "this site"}. If it has one, pin it with <code>posthog_project_id</code> in <code>projects.json</code>.</Notice>
       </Section>
     );
   }
@@ -212,7 +218,8 @@ async function PosthogSection({ project, days, compare, posthogReady }: { projec
   }
   const top = events[0];
   return (
-    <Section title={title} description={<>{fmtDay(summary.period.start)} – {fmtDay(summary.period.end)} (whole UTC days)</>}>
+    <Section title={title} description={<>{fmtDay(summary.period.start)} – {fmtDay(summary.period.end)} (whole UTC days) · {project.posthog_project_name}{project.posthog_host_filter && <> · only {project.posthog_host_filter}</>}</>}>
+      {project.posthog_host_filter && <Notice title="Shared PostHog project">This PostHog project tracks several of your sites, so these numbers count only events from {project.posthog_host_filter}. Server-side events without a $host are left out.</Notice>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Users" value={fmtInt(summary.users.current)} delta={<Delta hidden={!compare} pct={summary.users.change_pct} />} sub={compare ? `prev ${fmtInt(summary.users.previous)}` : undefined} />
         <StatCard label="Sessions" value={fmtInt(summary.sessions.current)} delta={<Delta hidden={!compare} pct={summary.sessions.change_pct} />} sub={compare ? `prev ${fmtInt(summary.sessions.previous)}` : undefined} />

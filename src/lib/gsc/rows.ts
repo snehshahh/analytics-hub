@@ -82,7 +82,7 @@ export function gscErrorMessage(status: number, apiMessage: string | undefined, 
   if (status === 403) {
     return `${who} can't read ${property}. In Search Console open the property, Settings > Users and permissions > Add user, and add it as a Restricted user.`;
   }
-  if (status === 404) return `Search Console has no property "${property}". Check gsc_property in projects.json (sc-domain:example.com or https://example.com/).`;
+  if (status === 404) return `Search Console has no property "${property}". Check the property name (sc-domain:example.com or https://example.com/).`;
   if (status === 401) return "Google rejected the service account sign-in. Check GOOGLE_SERVICE_ACCOUNT_* and that the Search Console API is enabled in the GCP project.";
   if (status === 429) return "Search Console API quota reached. Try again in a few minutes.";
   if (status === 400 && apiMessage) return `Search Console rejected the request: ${apiMessage.slice(0, 200)}`;

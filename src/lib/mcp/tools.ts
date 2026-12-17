@@ -2,11 +2,10 @@ import "server-only";
 import { RANGES, type RangeDays } from "@/lib/analytics/dates";
 import { gscCompare, gscOpportunities, gscSummary, gscTop } from "@/lib/analytics/gsc-report";
 import { weeklyWins } from "@/lib/analytics/wins";
-import { serviceAccount } from "@/lib/env";
-import { inspectUrl, listSites, listSitemaps, GscError } from "@/lib/gsc/client";
+import { inspectUrl, listSitemaps, GscError } from "@/lib/gsc/client";
 import { urlInProperty } from "@/lib/gsc/rows";
 import { posthogSummary, posthogTopEvents, posthogTopPages, PosthogError } from "@/lib/posthog/client";
-import { getProjectBySlug, listProjects, type Project } from "@/lib/projects";
+import { discover, getProjectBySlug, type Project } from "@/lib/projects";
 import type { Scope } from "./auth";
 
 /**
@@ -46,17 +45,17 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
 
 async function project(a: Args): Promise<Project> {
   if (typeof a.project !== "string" || !a.project.trim()) throw new ToolInputError('Give "project": a slug from list_analytics_projects.');
-  const p = getProjectBySlug(a.project.trim().toLowerCase());
+  const p = await getProjectBySlug(a.project.trim().toLowerCase());
   if (!p) throw new ToolInputError(`No project "${a.project}". Call list_analytics_projects for the slugs.`);
   return p;
 }
 
 const needGsc = (p: Project) => {
-  if (!p.gsc_property) throw new ToolInputError(`${p.name} has no gsc_property in projects.json.`);
+  if (!p.gsc_property) throw new ToolInputError(`${p.name} has no Search Console property the service account can read. Add the service account to it in Search Console.`);
   return p.gsc_property;
 };
 const needPosthog = (p: Project) => {
-  if (!p.posthog_project_id) throw new ToolInputError(`${p.name} has no posthog_project_id in projects.json.`);
+  if (!p.posthog_project_id) throw new ToolInputError(`No PostHog project was matched to ${p.name}. If it has one, pin it with posthog_project_id in projects.json.`);
 };
 
 function days(a: Args, fallback: RangeDays = 28): RangeDays {
@@ -81,30 +80,25 @@ export const TOOLS: Tool[] = [
     name: "list_analytics_projects",
     title: "List analytics projects",
     description:
-      "Your projects (from projects.json) with their slug, Search Console property and PostHog project id, plus any " +
-      "Search Console properties the service account can read that no project uses yet.",
+      "Your projects, found automatically: every Search Console property the service account can read, matched by " +
+      "domain to the PostHog project whose pageviews come from it. Gives each project's slug for the other tools.",
     scope: "analytics:read",
     inputSchema: schema({}),
     run: async () => {
-      const projects = listProjects();
-      let unmapped: string[] | string = "Search Console isn't connected.";
-      if (serviceAccount()) {
-        try {
-          const used = new Set(projects.map((p) => p.gsc_property));
-          unmapped = (await listSites()).map((s) => s.siteUrl).filter((u) => !used.has(u));
-        } catch (e) {
-          unmapped = e instanceof GscError ? e.message : "Couldn't list Search Console properties.";
-        }
-      }
+      const d = await discover();
       return {
-        projects: projects.map((p) => ({
+        projects: d.projects.map((p) => ({
           slug: p.slug,
           name: p.name,
+          domain: p.domain,
           gsc_property: p.gsc_property,
           posthog_project_id: p.posthog_project_id,
+          posthog_project_name: p.posthog_project_name,
+          posthog_site_filter: p.posthog_host_filter,
           posthog_conversion_event: p.posthog_conversion_event,
         })),
-        unmapped_gsc_properties: unmapped,
+        problems: d.problems,
+        discovered_at: d.discovered_at,
       };
     },
   },
