@@ -70,11 +70,16 @@ Read-only: it only ever asks for `webmasters.readonly`.
 2. **APIs & Services > OAuth consent screen** (Google Auth Platform): **Get started**, app name `analytics-hub`,
    your email, Audience **External**, finish. Then **Audience > Publish app** (so tokens don't expire after 7 days;
    no review needed for a personal app). Google will show "Google hasn't verified this app": click **Continue**.
-3. **Clients > Create client**, type **Desktop app**, any name. Copy the **Client ID** and **Client secret**.
-4. Put them in `.env.local` as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`.
-5. Run `npm run google:auth`, sign in with Gmail #1, tick Search Console. It prints `GOOGLE_OAUTH_REFRESH_TOKEN=...`.
-   For more Gmails: `npm run google:auth -- 2` (up to `-- 5`), each gives `GOOGLE_OAUTH_REFRESH_TOKEN_2` etc.
-6. Add the client ID, secret and every refresh token to Railway **Variables**.
+3. **Clients > Create client**, type **Web application**. Under **Authorized redirect URIs** add
+   `https://YOUR-APP.up.railway.app/api/google/callback` (and `http://localhost:3000/api/google/callback` for local dev).
+   Copy the **Client ID** and **Client secret**.
+4. Railway **Variables**: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `PUBLIC_URL`. Let it redeploy.
+5. Open the app > **Setup** > **Google accounts** > **Connect** next to Google 1. Pick the Gmail, allow Search Console.
+   The page shows `GOOGLE_OAUTH_REFRESH_TOKEN` and its value: add it to Railway Variables. Repeat for Google 2 ... 5.
+6. If the Google app is in **Testing** (not published), add each Gmail under **Audience > Test users**. Testing-mode
+   tokens expire after 7 days, so **Publish app** for a lasting connection (no review needed for read-only use by you).
+
+Without a server, `npm run google:auth [-- n]` does the same sign-in from your computer (Desktop app client).
 
 A site visible to two Gmails is read with whichever has the higher permission. To disconnect a Gmail, remove its
 variable (or revoke at <https://myaccount.google.com/permissions>).

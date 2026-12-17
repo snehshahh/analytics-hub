@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Notice, Section, Skeleton, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth";
-import { envStatus } from "@/lib/env";
+import { envStatus, gscAccounts, MAX_GOOGLE_ACCOUNTS } from "@/lib/env";
+import { googleClient } from "@/lib/google-connect";
 import { listAllSites } from "@/lib/gsc/client";
 import { refreshProjectsAction } from "@/app/actions";
 import { fmtWhen } from "@/lib/format";
@@ -54,6 +55,8 @@ export default async function AdminPage() {
         </div>
       </Section>
 
+      <GoogleConnect />
+
       {env.gsc && (
         <Suspense fallback={<Skeleton className="h-32" />}>
           <SitesSection />
@@ -103,6 +106,33 @@ async function ProjectsSection() {
         <form action={refreshProjectsAction}>
           <button className="btn" type="submit">Refresh list</button>
         </form>
+      </div>
+    </Section>
+  );
+}
+
+function GoogleConnect() {
+  const connected = new Set(gscAccounts().filter((a) => a.mode === "oauth").map((a) => a.n));
+  const ready = googleClient() !== null;
+  return (
+    <Section title="Google accounts (Search Console)" description="Connect up to 5 Gmails. Each one's Search Console sites show up automatically. Read-only.">
+      <div className="card space-y-3">
+        {!ready ? (
+          <p className="muted">Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (Google Cloud, client type Web application) to the app&apos;s variables, then come back here.</p>
+        ) : (
+          <>
+            <ul className="space-y-2 text-sm">
+              {Array.from({ length: MAX_GOOGLE_ACCOUNTS }, (_, i) => i + 1).map((n) => (
+                <li key={n} className="flex items-center gap-3">
+                  <span className="w-24 font-medium">Google {n}</span>
+                  {connected.has(n) ? <span className="badge">connected</span> : <span className="text-slate-400">not connected</span>}
+                  <a className="btn ml-auto" href={`/api/google/connect?n=${n}`}>{connected.has(n) ? "Reconnect" : "Connect"}</a>
+                </li>
+              ))}
+            </ul>
+            <p className="muted">After connecting, you get a token to paste into Railway Variables. The app picks it up after the redeploy.</p>
+          </>
+        )}
       </div>
     </Section>
   );
