@@ -1,4 +1,5 @@
 import "server-only";
+import { savedTokens } from "./token-store";
 
 /**
  * Which integrations are configured. Reports only whether a variable is set: never a value.
@@ -36,7 +37,7 @@ export const MAX_GOOGLE_ACCOUNTS = 5;
  * "service_account": the fallback when no Gmail is connected. Every token is read-only (webmasters.readonly).
  */
 export type GscAccount =
-  | { n: number; mode: "oauth"; clientId: string; clientSecret: string; refreshToken: string }
+  | { n: number; mode: "oauth"; clientId: string; clientSecret: string; refreshToken: string; source: "saved" | "variable" }
   | { n: number; mode: "service_account"; email: string; key: string };
 
 const tokenVar = (n: number) => (n === 1 ? "GOOGLE_OAUTH_REFRESH_TOKEN" : `GOOGLE_OAUTH_REFRESH_TOKEN_${n}`);
@@ -47,9 +48,14 @@ export function gscAccounts(): GscAccount[] {
   const clientSecret = e.GOOGLE_OAUTH_CLIENT_SECRET?.trim();
   const out: GscAccount[] = [];
   if (clientId && clientSecret) {
+    // Tokens saved by "Connect" on the Setup page win over the variables (they're the newer sign-in).
+    const saved = savedTokens();
     for (let n = 1; n <= MAX_GOOGLE_ACCOUNTS; n++) {
-      const refreshToken = e[tokenVar(n)]?.trim();
-      if (refreshToken) out.push({ n, mode: "oauth", clientId, clientSecret, refreshToken });
+      if (saved[n]) out.push({ n, mode: "oauth", clientId, clientSecret, refreshToken: saved[n], source: "saved" });
+      else {
+        const refreshToken = e[tokenVar(n)]?.trim();
+        if (refreshToken) out.push({ n, mode: "oauth", clientId, clientSecret, refreshToken, source: "variable" });
+      }
     }
   }
   if (!out.length) {

@@ -2,6 +2,8 @@ import { requestSignedIn } from "@/lib/auth";
 import { esc, open, origin, page } from "@/lib/mcp/auth";
 import { CALLBACK_PATH, googleClient, STATE_COOKIE, tokenVarName, type GoogleState } from "@/lib/google-connect";
 import { GSC_SCOPE } from "@/lib/gsc/client";
+import { refreshProjects } from "@/lib/projects";
+import { canSaveTokens, saveToken } from "@/lib/token-store";
 
 export const dynamic = "force-dynamic";
 
@@ -49,8 +51,21 @@ export async function GET(req: Request) {
       : `<p><strong>Note:</strong> this Gmail has no Search Console properties. Did you pick the right account?</p>`;
   } catch {}
 
+  if (canSaveTokens()) {
+    try {
+      saveToken(st.n, t.refresh_token);
+      refreshProjects();
+      const r = page({ title: `Google ${st.n} connected`, body: `<p>Saved on the server (encrypted). Search Console works right away: no redeploy needed.</p>${sites}${back}` });
+      r.headers.append("set-cookie", clearCookie);
+      return r;
+    } catch {
+      // Disk not writable: fall through and show the token to add as a variable.
+    }
+  }
+
   const name = tokenVarName(st.n);
   const body = `
+<p><strong>Tip:</strong> attach a Railway volume to this service and Connect will save tokens itself, with no redeploys.</p>
 <p>Google account ${st.n} connected (read-only Search Console).</p>${sites}
 <p>Add this to <strong>Railway &gt; Variables</strong>, then let it redeploy:</p>
 <p><strong>Name</strong></p><textarea readonly rows="1" style="width:100%;font:13px monospace" onclick="this.select()">${esc(name)}</textarea>

@@ -81,6 +81,11 @@ Read-only: it only ever asks for `webmasters.readonly`.
 
 Without a server, `npm run google:auth [-- n]` does the same sign-in from your computer (Desktop app client).
 
+**No redeploys:** attach a Railway **volume** to the service (right-click the service > Attach volume, mount path
+`/data`). Connect then saves each sign-in on that disk, encrypted with `MCP_TOKEN_SECRET`, and it works instantly;
+Disconnect removes and revokes it. Without a volume, Connect shows the token to add as a variable instead.
+(Browser localStorage can't work: Claude calls the MCP server from its own servers, so the token must live server-side.)
+
 A site visible to two Gmails is read with whichever has the higher permission. To disconnect a Gmail, remove its
 variable (or revoke at <https://myaccount.google.com/permissions>).
 

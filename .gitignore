@@ -24,6 +24,9 @@ npm-debug.log*
 *service-account*.json
 *-sa.json
 
+# saved Google tokens when running locally
+/.data/
+
 # vercel
 .vercel
 

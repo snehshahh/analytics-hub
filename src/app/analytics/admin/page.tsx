@@ -4,8 +4,9 @@ import { Notice, Section, Skeleton, Table } from "@/components/ui";
 import { requireAuth } from "@/lib/auth";
 import { envStatus, gscAccounts, MAX_GOOGLE_ACCOUNTS } from "@/lib/env";
 import { googleClient } from "@/lib/google-connect";
+import { canSaveTokens } from "@/lib/token-store";
 import { listAllSites } from "@/lib/gsc/client";
-import { refreshProjectsAction } from "@/app/actions";
+import { disconnectGoogleAction, refreshProjectsAction } from "@/app/actions";
 import { fmtWhen } from "@/lib/format";
 import { discover } from "@/lib/projects";
 
@@ -112,26 +113,42 @@ async function ProjectsSection() {
 }
 
 function GoogleConnect() {
-  const connected = new Set(gscAccounts().filter((a) => a.mode === "oauth").map((a) => a.n));
+  const accounts = new Map(gscAccounts().flatMap((a) => (a.mode === "oauth" ? [[a.n, a.source] as const] : [])));
   const ready = googleClient() !== null;
+  const persistent = canSaveTokens();
   return (
     <Section title="Google accounts (Search Console)" description="Connect up to 5 Gmails. Each one's Search Console sites show up automatically. Read-only.">
+      {ready && !persistent && (
+        <Notice tone="warn" title="Attach a Railway volume to skip copy-paste">
+          Without a persistent disk, Connect can&apos;t save the sign-in, so it shows a token to add as a variable (and Railway redeploys).
+          In Railway: right-click the service, <b>Attach volume</b>, mount path <code>/data</code>. Then Connect saves it here, instantly.
+        </Notice>
+      )}
       <div className="card space-y-3">
         {!ready ? (
           <p className="muted">Add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (Google Cloud, client type Web application) to the app&apos;s variables, then come back here.</p>
         ) : (
-          <>
-            <ul className="space-y-2 text-sm">
-              {Array.from({ length: MAX_GOOGLE_ACCOUNTS }, (_, i) => i + 1).map((n) => (
-                <li key={n} className="flex items-center gap-3">
-                  <span className="w-24 font-medium">Google {n}</span>
-                  {connected.has(n) ? <span className="badge">connected</span> : <span className="text-slate-400">not connected</span>}
-                  <a className="btn ml-auto" href={`/api/google/connect?n=${n}`}>{connected.has(n) ? "Reconnect" : "Connect"}</a>
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {Array.from({ length: MAX_GOOGLE_ACCOUNTS }, (_, i) => i + 1).map((n) => {
+              const source = accounts.get(n);
+              return (
+                <li key={n} className="flex flex-wrap items-center gap-3 py-2">
+                  <span className="w-20 font-medium">Google {n}</span>
+                  {source ? <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">connected</span> : <span className="text-slate-400">not connected</span>}
+                  {source === "variable" && <span className="muted text-xs">from a Railway variable</span>}
+                  <span className="ml-auto flex gap-2">
+                    <a className={`btn ${source ? "" : "btn-primary"}`} href={`/api/google/connect?n=${n}`}>{source ? "Reconnect" : "Connect"}</a>
+                    {source === "saved" && (
+                      <form action={disconnectGoogleAction}>
+                        <input type="hidden" name="n" value={n} />
+                        <button className="btn" type="submit">Disconnect</button>
+                      </form>
+                    )}
+                  </span>
                 </li>
-              ))}
-            </ul>
-            <p className="muted">After connecting, you get a token to paste into Railway Variables. The app picks it up after the redeploy.</p>
-          </>
+              );
+            })}
+          </ul>
         )}
       </div>
     </Section>
