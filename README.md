@@ -123,8 +123,9 @@ Generate secrets with `node -e "console.log(require('crypto').randomBytes(32).to
 
 ### 6. Deploy on Railway
 1. Push the repo to GitHub (private is fine).
-2. On <https://railway.com>: **New Project > Deploy from GitHub repo**, pick `analytics-hub`. Railway detects
-   Next.js and runs `npm run build` then `npm start` (Node 22 from `package.json`). No config file needed.
+2. On <https://railway.com>: **New Project > Deploy from GitHub repo**, pick `analytics-hub`. `railway.json` tells
+   Railway to build with `npm run build`, start with `npm start` (Node 22 from `package.json`), check `/login` is up
+   before switching traffic, and restart on crashes.
 3. Open the service's **Variables** tab and add the variables above (**Raw Editor** lets you paste them all at once).
 4. **Settings > Networking > Generate Domain** to get a public `https://...up.railway.app` URL. Set `PUBLIC_URL` to it,
    so the MCP sign-in links always use the right address.
