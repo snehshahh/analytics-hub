@@ -73,7 +73,12 @@ export const hostInDomain = (host: string, domain: string) => {
 const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "ac", "edu", "ltd", "plc", "nic", "gen", "firm", "ind"]);
 
 /** "ipomilega.com" → "ipomilega", "shop.example.co.uk" → "example". */
+/** Shared hosting domains: the site's name is the part before them (offload-five-mu.vercel.app -> offload-five-mu). */
+const HOSTED = ["vercel.app", "netlify.app", "github.io", "pages.dev", "up.railway.app", "web.app", "firebaseapp.com", "onrender.com", "fly.dev", "herokuapp.com", "surge.sh", "workers.dev"];
+
 export function siteLabel(domain: string): string {
+  const host = HOSTED.find((h) => domain.endsWith(`.${h}`));
+  if (host) return domain.slice(0, -(host.length + 1)).split(".").pop() || domain;
   const parts = domain.split(".");
   if (parts.length >= 3 && SECOND_LEVEL.has(parts[parts.length - 2]) && parts[parts.length - 1].length === 2) return parts[parts.length - 3];
   return parts.length >= 2 ? parts[parts.length - 2] : parts[0];

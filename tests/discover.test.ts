@@ -12,6 +12,8 @@ describe("domains", () => {
     expect(domainOfHost("127.0.0.1")).toBeNull();
     expect(siteLabel("ipomilega.com")).toBe("ipomilega");
     expect(siteLabel("shop.example.co.uk")).toBe("example");
+    expect(siteLabel("offload-five-mu.vercel.app")).toBe("offload-five-mu");
+    expect(siteLabel("me.github.io")).toBe("me");
   });
 });
 
